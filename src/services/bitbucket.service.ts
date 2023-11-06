@@ -2,6 +2,12 @@ import { PAGE_LENGTH } from '@/utils/const';
 import { getApi } from '@/utils/fetchApi';
 
 class BitbucketService {
+  /**
+   * Method to get all branches not updated for a certain period of time.
+   *
+   * @param {number} maxDay
+   * @returns
+   */
   public async getAllBranches(maxDay: number): Promise<Array<any>> {
     const { success, data } = await getApi(`https://api.bitbucket.org/2.0/repositories/mato2026/test-api/refs/branches?pagelen=${PAGE_LENGTH}`);
     if (success) {
@@ -41,7 +47,14 @@ class BitbucketService {
     }
   }
 
-  public async isUptoDate(branchName: string, developmentBranch: string) {
+  /**
+   * Method check branch is up to date with development branch
+   *
+   * @param {string} branchName
+   * @param {string} developmentBranch
+   * @returns boolean
+   */
+  public async isUptoDate(branchName: string, developmentBranch: string): Promise<boolean> {
     const { success, data } = await getApi(
       `https://api.bitbucket.org/2.0/repositories/mato2026/test-api/commits/${branchName}?exclude=${developmentBranch}`,
     );
@@ -53,6 +66,12 @@ class BitbucketService {
     return true;
   }
 
+  /**
+   * Method get list branch invalid
+   *
+   * @param {number} maxDay
+   * @returns
+   */
   public async getAllBranchesInvalid(maxDay: number) {
     const listBranchInvalid = await this.getAllBranches(maxDay);
     const listInvalid = [];
@@ -65,6 +84,16 @@ class BitbucketService {
 
     return listInvalid;
   }
+
+  public getListPR = async (sourceBranch: string): Promise<string[]> => {
+    const destinationBranch = 'develop';
+    const url = `https://api.bitbucket.org/2.0/repositories/mato2026/test-api/pullrequests?q=source.branch.name="${sourceBranch}"+AND+destination.branch.name="${destinationBranch}"`;
+    const { success, data } = await getApi(url);
+    if (success) {
+      return data.values.map(item => item.links.html.href);
+    }
+    return [];
+  };
 }
 
 export default BitbucketService;
