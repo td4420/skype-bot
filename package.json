@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@prisma/client": "^4.1.0",
+    "amqplib": "^0.10.3",
     "axios": "^1.6.0",
     "bcrypt": "^5.0.1",
     "botbuilder": "^4.21.0",

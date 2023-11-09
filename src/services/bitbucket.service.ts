@@ -1,4 +1,4 @@
-import { PAGE_LENGTH } from '@/utils/const';
+import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, DEVELOPMENT_BRANCH, PAGE_LENGTH } from '@/utils/const';
 import { getApi } from '@/utils/fetchApi';
 
 class BitbucketService {
@@ -8,15 +8,18 @@ class BitbucketService {
    * @param {number} maxDay
    * @returns
    */
-  public async getAllBranches(maxDay: number): Promise<Array<any>> {
-    const { success, data } = await getApi(`https://api.bitbucket.org/2.0/repositories/mato2026/test-api/refs/branches?pagelen=${PAGE_LENGTH}`);
+  public async getAllBranches(repoName: string, maxDay: number, isGetAll?: boolean): Promise<Array<any>> {
+    const urlEndpoint = `${BIT_BUCKET_API_SERVER}${repoName}${ALL_BRANCHES_END_POINT}?pagelen=${PAGE_LENGTH}`;
+    const { success, data } = await getApi(urlEndpoint);
     if (success) {
       const { values: branches, size } = data;
       const maxPage = parseInt((size / 10).toString()) + 1;
+
+      //Convert day to milliseconds
       const maxTime = maxDay * 24 * 60 * 60 * 1000;
 
       let listBranchInvalid = branches.reduce((invalidBranches, branch) => {
-        if (new Date(branch.target.date).getTime() + maxTime <= new Date().getTime()) {
+        if (isGetAll || new Date(branch.target.date).getTime() + maxTime <= new Date().getTime()) {
           return [...invalidBranches, branch];
         }
 
@@ -24,13 +27,11 @@ class BitbucketService {
       }, []);
 
       for (let i = 2; i <= maxPage; i++) {
-        const { success, data } = await getApi(
-          `https://api.bitbucket.org/2.0/repositories/mato2026/test-api/refs/branches?pagelen=${PAGE_LENGTH}&page=${i}`,
-        );
+        const { success, data } = await getApi(`${urlEndpoint}&page=${i}`);
         if (success && data) {
           const { values: pageBranches } = data;
           const invalidBranches = pageBranches.reduce((invalidBranches, branch) => {
-            if (new Date(branch.target.date).getTime() + maxTime <= new Date().getTime()) {
+            if (isGetAll || new Date(branch.target.date).getTime() + maxTime <= new Date().getTime()) {
               return [...invalidBranches, branch];
             }
 
@@ -54,10 +55,9 @@ class BitbucketService {
    * @param {string} developmentBranch
    * @returns boolean
    */
-  public async isUptoDate(branchName: string, developmentBranch: string): Promise<boolean> {
-    const { success, data } = await getApi(
-      `https://api.bitbucket.org/2.0/repositories/mato2026/test-api/commits/${branchName}?exclude=${developmentBranch}`,
-    );
+  public async isUptoDate(repoName: string, branchName: string, developmentBranch: string): Promise<boolean> {
+    const params = `/commits/${branchName}?exclude=${developmentBranch}`;
+    const { success, data } = await getApi(`${BIT_BUCKET_API_SERVER}${repoName}${params}`);
 
     if (success) {
       return data.values.length == 0;
@@ -72,11 +72,11 @@ class BitbucketService {
    * @param {number} maxDay
    * @returns
    */
-  public async getAllBranchesInvalid(maxDay: number) {
-    const listBranchInvalid = await this.getAllBranches(maxDay);
+  public async getAllBranchesInvalid(repoName: string, maxDay: number) {
+    const listBranchInvalid = await this.getAllBranches(repoName, maxDay);
     const listInvalid = [];
     for (let i = 0; i < listBranchInvalid.length; i++) {
-      const isUptoDate = await this.isUptoDate(listBranchInvalid[i].name, 'master');
+      const isUptoDate = await this.isUptoDate(repoName, listBranchInvalid[i].name, DEVELOPMENT_BRANCH);
       if (!isUptoDate) {
         listInvalid.push(listBranchInvalid[i]);
       }
@@ -85,9 +85,17 @@ class BitbucketService {
     return listInvalid;
   }
 
-  public getListPR = async (sourceBranch: string): Promise<string[]> => {
-    const destinationBranch = 'develop';
-    const url = `https://api.bitbucket.org/2.0/repositories/mato2026/test-api/pullrequests?q=source.branch.name="${sourceBranch}"+AND+destination.branch.name="${destinationBranch}"`;
+  /**
+   * Method get list PR merge source branch into destination branch
+   *
+   * @param {string} repoName
+   * @param {string} sourceBranch
+   * @param {string} destinationBranch
+   * @returns
+   */
+  public getListPR = async (repoName: string, sourceBranch: string, destinationBranch: string): Promise<string[]> => {
+    const params = `/pullrequests?q=source.branch.name="${sourceBranch}"+AND+destination.branch.name="${destinationBranch}"`;
+    const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
     const { success, data } = await getApi(url);
     if (success) {
       return data.values.map(item => item.links.html.href);

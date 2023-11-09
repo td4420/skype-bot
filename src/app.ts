@@ -12,11 +12,19 @@ import { NODE_ENV, PORT, LOG_FORMAT, ORIGIN, CREDENTIALS } from '@config';
 import { Routes } from '@interfaces/routes.interface';
 import { ErrorMiddleware } from '@middlewares/error.middleware';
 import { logger, stream } from '@utils/logger';
+import amqplib, { Channel, Connection } from 'amqplib';
+import { OpenAIService } from '@/services/openAI.service';
+import { CHAT_WITH_AI_QUEUE, CHECK_BRANCH_INVALID_QUEUE, REGISTER_REPOSITORY_QUEUE } from '@/utils/const';
+import MessageService from '@/services/message.service';
 
 export class App {
   public app: express.Application;
   public env: string;
   public port: string | number;
+  private messageService = new MessageService();
+  private openAIService = new OpenAIService();
+  private channel: Channel;
+  private connection: Connection;
 
   constructor(routes: Routes[]) {
     this.app = express();
@@ -27,6 +35,7 @@ export class App {
     this.initializeRoutes(routes);
     this.initializeSwagger();
     this.initializeErrorHandling();
+    this.listenQueue();
   }
 
   public listen() {
@@ -40,6 +49,51 @@ export class App {
 
   public getServer() {
     return this.app;
+  }
+
+  private async listenQueue() {
+    this.connection = await amqplib.connect(process.env.AMQP_URL);
+    this.channel = await this.connection.createChannel();
+    await this.listenAIQueue();
+    await this.listenBranchQueue();
+    await this.listenRegisterRepoQueue();
+  }
+
+  private async listenAIQueue() {
+    await this.channel.assertQueue(CHAT_WITH_AI_QUEUE);
+    await this.channel.consume(CHAT_WITH_AI_QUEUE, async data => {
+      const queueData = JSON.parse(`${Buffer.from(data.content)}`);
+      const { message: question, conversationReference } = queueData;
+      if (question && conversationReference) {
+        const message = await this.openAIService.chatWithAI(queueData.message);
+        await this.messageService.continueConversation(conversationReference, message);
+      }
+      this.channel.ack(data);
+    });
+  }
+
+  private async listenBranchQueue() {
+    await this.channel.assertQueue(CHECK_BRANCH_INVALID_QUEUE);
+    await this.channel.consume(CHECK_BRANCH_INVALID_QUEUE, async data => {
+      const queueData = JSON.parse(`${Buffer.from(data.content)}`);
+      const { day, conversationReference } = queueData;
+      if (day && conversationReference) {
+        await this.messageService.handleListInvalidBranch(conversationReference, day);
+      }
+      this.channel.ack(data);
+    });
+  }
+
+  private async listenRegisterRepoQueue() {
+    await this.channel.assertQueue(REGISTER_REPOSITORY_QUEUE);
+    await this.channel.consume(REGISTER_REPOSITORY_QUEUE, async data => {
+      const queueData = JSON.parse(`${Buffer.from(data.content)}`);
+      const { repoFullName, conversationReference } = queueData;
+      if (repoFullName && conversationReference) {
+        await this.messageService.handleRegisterRepositoryQueue(conversationReference, repoFullName);
+      }
+      this.channel.ack(data);
+    });
   }
 
   private initializeMiddlewares() {

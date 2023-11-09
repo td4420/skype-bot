@@ -1,4 +1,15 @@
 export const PAGE_LENGTH = 100;
-export const MAX_DAY = 0;
-export const CHECK_BRANCH_UNMERGE = 'check:branch:unmerge';
+export const COMMAND_CHECK_BRANCH_INVALID = 'check:branch:invalid';
+export const COMMAND_REGISTER_BOT = 'register';
+export const COMMAND_REGISTER_REPO = 'setup';
+export const COMMAND_GET_PR = 'pull-request';
+export const PREFIX_COMMAND_REGISTER_REPO = 'setup repo=';
+export const CHECK_BRANCH_INVALID_QUEUE = 'branch-invalid';
+export const CHAT_WITH_AI_QUEUE = 'ai-message';
+export const REPO_URL_REGEX = '/bitbucket.org/([^/]+/[^/]+)/';
+export const HTML_TAG_REGEX = '/(<([^>]+)>)/gi';
+export const REGISTER_REPOSITORY_QUEUE = 'register-repository';
+export const DEVELOPMENT_BRANCH = 'master';
+export const BIT_BUCKET_API_SERVER = 'https://api.bitbucket.org/2.0/repositories/';
+export const ALL_BRANCHES_END_POINT = '/refs/branches';
 export const DEFAULT_MESSAGE = 'Khum hiểu';

@@ -1,0 +1,334 @@
+import {
+  CHAT_WITH_AI_QUEUE,
+  COMMAND_CHECK_BRANCH_INVALID,
+  CHECK_BRANCH_INVALID_QUEUE,
+  DEFAULT_MESSAGE,
+  COMMAND_REGISTER_BOT,
+  COMMAND_REGISTER_REPO,
+  PREFIX_COMMAND_REGISTER_REPO,
+  REPO_URL_REGEX,
+  HTML_TAG_REGEX,
+  REGISTER_REPOSITORY_QUEUE,
+  DEVELOPMENT_BRANCH,
+  COMMAND_GET_PR,
+} from '@/utils/const';
+import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
+import BitbucketService from './bitbucket.service';
+import AMQPService from './amqp.service';
+import { PrismaClient } from '@prisma/client';
+
+class MessageService {
+  private adapter = new BotFrameworkAdapter({
+    appId: process.env.APP_ID,
+    appPassword: process.env.APP_PASSWORD,
+  });
+
+  public bitbucketService = new BitbucketService();
+  public amqpService = new AMQPService();
+  public conversation = new PrismaClient().conversation;
+  public repository = new PrismaClient().repository;
+  public branch = new PrismaClient().branch;
+
+  /**
+   * Handle message input
+   */
+  public handleMessage(turnContext: TurnContext): string {
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const mentions = TurnContext.getMentions(turnContext.activity);
+    const mentionsFiltered = mentions.filter((mention): boolean => mention.mentioned.id === conversationReference.bot.id);
+    if (!mentionsFiltered.length && conversationReference.conversation.isGroup) {
+      return '';
+    }
+
+    //Remove mention
+    mentions.map(mention => {
+      turnContext.activity.channelData.text = turnContext.activity.channelData.text.replace(mention.text, '').trim();
+    });
+
+    return turnContext.activity.channelData.text;
+  }
+
+  /**
+   * Detect command
+   *
+   * @param {TurnContext} turnContext
+   */
+  public async commandHandle(turnContext: TurnContext) {
+    if (turnContext.activity.type === 'message') {
+      const message = this.handleMessage(turnContext);
+      const utterance = message.split(' ');
+      const [command, ...args] = utterance;
+
+      switch (command) {
+        case COMMAND_REGISTER_BOT:
+          await this.registerConversation(turnContext, args);
+          break;
+        case COMMAND_REGISTER_REPO:
+          await this.registerRepository(turnContext);
+          break;
+        case COMMAND_CHECK_BRANCH_INVALID:
+          await this.checkListInvalidBranch(turnContext, args);
+          break;
+        case COMMAND_GET_PR:
+          await this.getAllPR(turnContext, args);
+          break;
+        default:
+          await turnContext.sendActivity('Wait');
+          const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+          const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
+          this.amqpService.handleQueue(queueData);
+          break;
+      }
+    }
+  }
+
+  /**
+   * Method get all pull request
+   *
+   * @param {TurnContext} turnContext
+   * @param {string[]} args
+   * @returns {void}
+   */
+  private async getAllPR(turnContext: TurnContext, args: string[]): Promise<void> {
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    if (args.length != 2) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+      return;
+    }
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+      include: {
+        repository: true,
+      },
+    });
+    if (conversation) {
+      const [sourceBranch, destinationBranch] = args;
+      const listPRs = await this.bitbucketService.getListPR(conversation.repository.fullName, sourceBranch, destinationBranch);
+
+      if (listPRs.length) {
+        const message = listPRs.reduce((currentMessage, prLink) => {
+          return `${currentMessage} ${prLink} \n`;
+        }, `<b raw_pre="*" raw_post="*">List PR merge branch ${sourceBranch} into ${destinationBranch}: </b> \n`);
+
+        await this.continueConversation(conversationReference, message);
+      } else {
+        await this.continueConversation(conversationReference, 'No PR found.');
+      }
+    }
+  }
+
+  /**
+   * Register new conversation
+   *
+   * @param {TurnContext} turnContext
+   */
+  private async registerRepository(turnContext: TurnContext) {
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const isGroup = conversationReference.conversation.isGroup ?? false;
+    if (!isGroup) {
+      await turnContext.sendActivity('Feature support group only');
+      return;
+    }
+
+    //Remove html tag
+    const message = this.handleMessage(turnContext).replace(HTML_TAG_REGEX, '');
+
+    const utterance = message.split(PREFIX_COMMAND_REGISTER_REPO);
+    const repoUrl = utterance[1];
+    const repoFullName = repoUrl.match(REPO_URL_REGEX) ? repoUrl.match(REPO_URL_REGEX)[1] : '';
+    if (repoFullName) {
+      await turnContext.sendActivity('Processing setup repository');
+      const queueData = { queueName: REGISTER_REPOSITORY_QUEUE, data: { conversationReference, repoFullName } };
+      this.amqpService.handleQueue(queueData);
+    }
+  }
+
+  /**
+   * Method handle register repository
+   *
+   * @param {Partial<ConversationReference>} conversationReference
+   * @param {string} fullName
+   */
+  public async handleRegisterRepositoryQueue(conversationReference: Partial<ConversationReference>, fullName: string) {
+    const isExisted = await this.repository.findFirst({
+      where: {
+        fullName,
+        conversations: {
+          some: {
+            conversationId: conversationReference.conversation.id,
+          },
+        },
+      },
+    });
+
+    if (!isExisted) {
+      const repository = await this.repository.create({
+        data: {
+          fullName,
+          conversations: {
+            connect: {
+              conversationId: conversationReference.conversation.id,
+            },
+          },
+        },
+      });
+
+      const branches = await this.bitbucketService.getAllBranches(fullName, 0, true);
+      const listBranchData = [];
+      branches.map(branch => {
+        listBranchData.push({
+          name: branch.name,
+          updateAt: new Date(branch.target.date),
+          repositoryId: repository.id,
+        });
+      });
+
+      await this.branch.createMany({
+        data: listBranchData,
+      });
+    }
+
+    await this.continueConversation(conversationReference, 'Register repository success');
+  }
+
+  /**
+   * Register new conversation
+   *
+   * @param {TurnContext} turnContext
+   * @param {string[]} args
+   */
+  private async registerConversation(turnContext: TurnContext, args: string[]) {
+    let conversationName = '';
+    let countParamName = 0;
+    args.map(item => {
+      const argsData = item.split('=');
+      if (argsData[0] == 'name') {
+        countParamName++;
+        conversationName = argsData[1];
+      }
+    });
+
+    if (countParamName != 1) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+    } else {
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      const conversationId = conversationReference.conversation.id;
+      const isExisted = await this.conversation.findUnique({
+        where: {
+          conversationId: conversationId,
+        },
+      });
+      if (isExisted) {
+        await turnContext.sendActivity('Conversation is registered');
+      } else {
+        await this.conversation.create({
+          data: {
+            conversationReference: JSON.parse(JSON.stringify(conversationReference)),
+            conversationName,
+            conversationId,
+            isGroup: conversationReference.conversation.isGroup ?? false,
+          },
+        });
+
+        await turnContext.sendActivity('Conversation is registered');
+      }
+    }
+  }
+
+  /**
+   * Method check list invalid branch and add process to queue if needed
+   *
+   * @param {TurnContext} turnContext
+   * @param {string[]} args
+   */
+  private async checkListInvalidBranch(turnContext: TurnContext, args: string[]) {
+    let day = 0;
+    let countParamDay = 0;
+    args.map(item => {
+      const argsData = item.split('=');
+      if (argsData[0] == 'day') {
+        countParamDay++;
+        if (!isNaN(Number(argsData[1]))) {
+          day = Number(argsData[1]);
+        }
+      }
+    });
+    if (countParamDay != 1) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+    } else {
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      await turnContext.sendActivity(`<b raw_pre="*" raw_post="*">Checking list invalid branch . . .</b>`);
+      const queueData = { queueName: CHECK_BRANCH_INVALID_QUEUE, data: { day, conversationReference } };
+      this.amqpService.handleQueue(queueData);
+    }
+  }
+
+  /**
+   * Method handle queue check invalid branch
+   *
+   * @param {Partial<ConversationReference>} conversationReference
+   * @param {number} day
+   */
+  public async handleListInvalidBranch(conversationReference: Partial<ConversationReference>, day: number) {
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+      include: {
+        repository: true,
+      },
+    });
+    if (conversation) {
+      const branches = await this.bitbucketService.getAllBranchesInvalid(conversation.repository.fullName, day);
+      let message = '<b raw_pre="*" raw_post="*">List branch invalid:</b> \n';
+      branches.map(item => {
+        message = `${message} ${item.name}  - ${item.links.html.href} \n`;
+      });
+      await this.continueConversation(conversationReference, message);
+    }
+  }
+
+  /**
+   * Method continue conversation
+   *
+   * @param {Partial<ConversationReference>} conversationReference
+   * @param {string} message
+   */
+  public continueConversation = async (conversationReference: Partial<ConversationReference>, message: string) => {
+    const continuationTurnContext = new TurnContext(this.adapter, conversationReference);
+    await continuationTurnContext.sendActivity(message);
+  };
+
+  /**
+   * Method handle event new branch created
+   *
+   * @param {string} repoName
+   * @param {string} branchName
+   * @param {string} authorName
+   */
+  public handleNewBranch = async (repoName: string, branchName: string, authorName: string) => {
+    const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, DEVELOPMENT_BRANCH);
+    if (!isUptoDate) {
+      const repository = await this.repository.findUnique({
+        where: {
+          fullName: repoName,
+        },
+        include: {
+          conversations: true,
+        },
+      });
+      if (repository) {
+        const message = `Invalid: Branch ${branchName} is not up to date with: ${DEVELOPMENT_BRANCH} \n Commit by: ${authorName}`;
+        const conversations = repository.conversations;
+        conversations.map(conversation => {
+          const conversationReference = conversation.conversationReference as Partial<ConversationReference>;
+          this.continueConversation(conversationReference, message);
+        });
+      }
+    }
+  };
+}
+
+export default MessageService;

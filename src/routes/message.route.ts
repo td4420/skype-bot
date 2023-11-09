@@ -13,7 +13,7 @@ export class MessageRoute implements Routes {
 
   private initializeRoutes() {
     this.router.post(this.path, this.messageController.listenMessage);
-    this.router.post('/push-event', this.messageController.handleNewPushEvent);
     this.router.get(this.path, this.messageController.testEndpoint);
+    this.router.post('/push-event', this.messageController.handleNewPushEvent);
   }
 }

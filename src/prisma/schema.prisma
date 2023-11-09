@@ -10,14 +10,27 @@ generator client {
   provider = "prisma-client-js"
 }
 
-model User {
-  id       Int    @id @default(autoincrement())
-  email    String @unique
-  password String
+model Conversation {
+  id                    Int         @id @default(autoincrement())
+  conversationReference Json
+  conversationName      String
+  conversationId        String      @unique
+  isGroup               Boolean
+  repositoryId          Int?
+  repository            Repository? @relation(fields: [repositoryId], references: [id])
 }
 
-model Conversation {
-  id                      Int    @id   @default(autoincrement())
-  conversationReference   Json
-  conversationName        String
+model Repository {
+  id           Int            @id @default(autoincrement())
+  fullName     String         @unique
+  conversations Conversation[]
+  branches     Branch[]
+}
+
+model Branch {
+  id            Int         @id @default(autoincrement())
+  name          String
+  repositoryId  Int
+  updateAt      DateTime
+  repository    Repository  @relation(fields: [repositoryId], references: [id])
 }
