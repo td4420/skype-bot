@@ -16,6 +16,7 @@ import amqplib, { Channel, Connection } from 'amqplib';
 import { OpenAIService } from '@/services/openAI.service';
 import { CHAT_WITH_AI_QUEUE, CHECK_BRANCH_INVALID_QUEUE, REGISTER_REPOSITORY_QUEUE } from '@/utils/const';
 import MessageService from '@/services/message.service';
+import CronService from '@/services/cron.service';
 
 export class App {
   public app: express.Application;
@@ -25,6 +26,7 @@ export class App {
   private openAIService = new OpenAIService();
   private channel: Channel;
   private connection: Connection;
+  private cronService = new CronService();
 
   constructor(routes: Routes[]) {
     this.app = express();
@@ -35,6 +37,7 @@ export class App {
     this.initializeRoutes(routes);
     this.initializeSwagger();
     this.initializeErrorHandling();
+    this.cronService.initCron();
     this.listenQueue();
   }
 

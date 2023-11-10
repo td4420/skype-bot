@@ -16,21 +16,38 @@ model Conversation {
   conversationName      String
   conversationId        String      @unique
   isGroup               Boolean
+  active                Boolean     @default(true)
   repositoryId          Int?
   repository            Repository? @relation(fields: [repositoryId], references: [id])
+  schedule              Schedule[]
 }
 
 model Repository {
-  id           Int            @id @default(autoincrement())
-  fullName     String         @unique
+  id            Int            @id @default(autoincrement())
+  fullName      String         @unique
   conversations Conversation[]
-  branches     Branch[]
+  branches      Branch[]
 }
 
 model Branch {
-  id            Int         @id @default(autoincrement())
-  name          String
-  repositoryId  Int
-  updateAt      DateTime
-  repository    Repository  @relation(fields: [repositoryId], references: [id])
+  id           Int        @id @default(autoincrement())
+  name         String
+  repositoryId Int
+  updateAt     DateTime
+  repository   Repository @relation(fields: [repositoryId], references: [id])
+}
+
+model Schedule {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  content        String
+  isRunOneTime   Boolean
+  isActive       Boolean
+  minutes        Json?
+  hours          Json?
+  dayOfMonths    Json?
+  months         Json?
+  dayOfWeeks     Json?
+  oneTimeDate    DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
 }

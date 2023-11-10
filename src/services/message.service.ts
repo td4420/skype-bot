@@ -73,7 +73,6 @@ class MessageService {
           await this.getAllPR(turnContext, args);
           break;
         default:
-          await turnContext.sendActivity('Wait');
           const conversationReference = TurnContext.getConversationReference(turnContext.activity);
           const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
           this.amqpService.handleQueue(queueData);
