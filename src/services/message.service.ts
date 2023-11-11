@@ -295,9 +295,10 @@ class MessageService {
    * @param {Partial<ConversationReference>} conversationReference
    * @param {string} message
    */
-  public continueConversation = async (conversationReference: Partial<ConversationReference>, message: string) => {
+  public continueConversation = async (conversationReference: Partial<ConversationReference>, message: string, tagAll?: boolean) => {
     const continuationTurnContext = new TurnContext(this.adapter, conversationReference);
-    await continuationTurnContext.sendActivity(message);
+    const messageToSend = tagAll ? `<at id="*">all</at> ${message}` : message;
+    await continuationTurnContext.sendActivity(messageToSend);
   };
 
   /**
