@@ -25,6 +25,7 @@ model Conversation {
 model Repository {
   id            Int            @id @default(autoincrement())
   fullName      String         @unique
+  accessToken   String?
   conversations Conversation[]
   branches      Branch[]
 }

@@ -58,7 +58,6 @@ class BitbucketService {
   public async isUptoDate(repoName: string, branchName: string, developmentBranch: string): Promise<boolean> {
     const params = `/commits/${branchName}?exclude=${developmentBranch}`;
     const { success, data } = await getApi(`${BIT_BUCKET_API_SERVER}${repoName}${params}`);
-
     if (success) {
       return data.values.length == 0;
     }

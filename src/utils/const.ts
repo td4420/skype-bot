@@ -1,5 +1,6 @@
 export const PAGE_LENGTH = 100;
 export const COMMAND_CHECK_BRANCH_INVALID = 'check:branch:invalid';
+export const COMMAND_LIST = '--help';
 export const COMMAND_REGISTER_BOT = 'register';
 export const COMMAND_REGISTER_REPO = 'setup';
 export const COMMAND_GET_PR = 'pull-request';

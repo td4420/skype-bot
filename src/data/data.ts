@@ -1,0 +1,22 @@
+export const commands = [
+  {
+    exampleCommand: 'register name=conversationName',
+    description: 'Register conversation',
+  },
+  {
+    exampleCommand: 'setup repo="repoLink"',
+    description: 'Setup repository',
+  },
+  {
+    exampleCommand: 'pull-request sourceBranch destinationBranch',
+    description: 'Check list PR of sourceBranch merge into destinationBranch',
+  },
+  {
+    exampleCommand: 'check:branch:invalid day=dayToCheck',
+    description: 'Check list invalid branch',
+  },
+  {
+    exampleCommand: '--help',
+    description: 'Show all command',
+  },
+];

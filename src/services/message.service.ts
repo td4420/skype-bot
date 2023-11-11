@@ -11,11 +11,13 @@ import {
   REGISTER_REPOSITORY_QUEUE,
   DEVELOPMENT_BRANCH,
   COMMAND_GET_PR,
+  COMMAND_LIST,
 } from '@/utils/const';
 import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
 import BitbucketService from './bitbucket.service';
 import AMQPService from './amqp.service';
 import { PrismaClient } from '@prisma/client';
+import { commands } from '@/data/data';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -60,6 +62,9 @@ class MessageService {
       const [command, ...args] = utterance;
 
       switch (command) {
+        case COMMAND_LIST:
+          await this.showListCommand(turnContext, args);
+          break;
         case COMMAND_REGISTER_BOT:
           await this.registerConversation(turnContext, args);
           break;
@@ -75,10 +80,32 @@ class MessageService {
         default:
           const conversationReference = TurnContext.getConversationReference(turnContext.activity);
           const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
-          this.amqpService.handleQueue(queueData);
+          await this.amqpService.handleQueue(queueData);
           break;
       }
     }
+  }
+
+  /**
+   * Method show list commands
+   *
+   * @param {TurnContext} turnContext
+   * @param {string[]} args
+   * @returns {void}
+   */
+  private async showListCommand(turnContext: TurnContext, args: string[]): Promise<void> {
+    if (args.length) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+
+      return;
+    }
+
+    const message = commands.reduce((messageToSend, command) => {
+      const { description, exampleCommand } = command;
+      return `${messageToSend} <b raw_pre="*" raw_post="*">${description} :</b> ${exampleCommand} \n`;
+    }, '<b raw_pre="*" raw_post="*">List commands</b> \n');
+
+    await turnContext.sendActivity(message);
   }
 
   /**
@@ -140,7 +167,7 @@ class MessageService {
     if (repoFullName) {
       await turnContext.sendActivity('Processing setup repository');
       const queueData = { queueName: REGISTER_REPOSITORY_QUEUE, data: { conversationReference, repoFullName } };
-      this.amqpService.handleQueue(queueData);
+      await this.amqpService.handleQueue(queueData);
     }
   }
 
@@ -260,7 +287,7 @@ class MessageService {
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
       await turnContext.sendActivity(`<b raw_pre="*" raw_post="*">Checking list invalid branch . . .</b>`);
       const queueData = { queueName: CHECK_BRANCH_INVALID_QUEUE, data: { day, conversationReference } };
-      this.amqpService.handleQueue(queueData);
+      await this.amqpService.handleQueue(queueData);
     }
   }
 
