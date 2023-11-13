@@ -1,25 +1,31 @@
+import { commands } from '@/data/data';
 import {
+  ADVISE_REGISTER_MESSAGE,
   CHAT_WITH_AI_QUEUE,
-  COMMAND_CHECK_BRANCH_INVALID,
   CHECK_BRANCH_INVALID_QUEUE,
-  DEFAULT_MESSAGE,
-  COMMAND_REGISTER_BOT,
-  COMMAND_REGISTER_REPO,
-  PREFIX_COMMAND_REGISTER_REPO,
-  REPO_URL_REGEX,
-  HTML_TAG_REGEX,
-  REGISTER_REPOSITORY_QUEUE,
-  DEVELOPMENT_BRANCH,
+  COMMAND_CHECK_BRANCH_INVALID,
   COMMAND_GET_PR,
   COMMAND_LIST,
-  PREFIX_COMMAND_REGISTER_BOT,
   COMMAND_MIGRATE_BRANCH,
+  COMMAND_MUTE,
+  COMMAND_REGISTER_BOT,
+  COMMAND_REGISTER_REPO,
+  COMMAND_UNMUTE,
+  DEFAULT_MESSAGE,
+  DEVELOPMENT_BRANCH,
+  DO_NOT_TALK,
+  DROP_MIC,
+  HTML_TAG_REGEX,
+  ICON_CLOWN_FACE,
+  PREFIX_COMMAND_REGISTER_BOT,
+  PREFIX_COMMAND_REGISTER_REPO,
+  REGISTER_REPOSITORY_QUEUE,
+  REPO_URL_REGEX,
 } from '@/utils/const';
-import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
-import BitbucketService from './bitbucket.service';
-import AMQPService from './amqp.service';
 import { PrismaClient } from '@prisma/client';
-import { commands } from '@/data/data';
+import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
+import AMQPService from './amqp.service';
+import BitbucketService from './bitbucket.service';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -59,6 +65,12 @@ class MessageService {
    */
   public async commandHandle(turnContext: TurnContext) {
     if (turnContext.activity.type === 'message') {
+      const isMuteCommand = await this.muteBot(turnContext);
+      const isUnmuteCommand = await this.unmuteBot(turnContext);
+      if (isMuteCommand || isUnmuteCommand) {
+        return;
+      }
+
       const message = this.handleMessage(turnContext);
       const utterance = message.split(' ');
       const [command, ...args] = utterance;
@@ -75,6 +87,7 @@ class MessageService {
       });
 
       if (conversation && !conversation.active) {
+        await turnContext.sendActivity(DO_NOT_TALK);
         return;
       }
 
@@ -99,11 +112,90 @@ class MessageService {
           break;
         default:
           const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+          await this.sendTyping(conversationReference);
           const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
           await this.amqpService.handleQueue(queueData);
           break;
       }
     }
+  }
+
+  /**
+   * Method mute bot
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  private async muteBot(turnContext: TurnContext): Promise<boolean> {
+    const message = this.handleMessage(turnContext);
+    if (message == COMMAND_MUTE) {
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      const conversationId = conversationReference.conversation.id;
+      const conversation = await this.conversation.findUnique({
+        where: {
+          conversationId,
+        },
+      });
+
+      if (!conversation) {
+        await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
+        return true;
+      }
+
+      await this.conversation.update({
+        where: {
+          conversationId,
+        },
+        data: {
+          active: false,
+        },
+      });
+
+      await turnContext.sendActivity(DROP_MIC);
+
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Method unmute bot
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  private async unmuteBot(turnContext: TurnContext): Promise<boolean> {
+    const message = this.handleMessage(turnContext);
+    if (message == COMMAND_UNMUTE) {
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      const conversationId = conversationReference.conversation.id;
+      const conversation = await this.conversation.findUnique({
+        where: {
+          conversationId,
+        },
+      });
+
+      if (!conversation) {
+        await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
+        return true;
+      }
+
+      await this.conversation.update({
+        where: {
+          conversationId,
+        },
+        data: {
+          active: true,
+        },
+      });
+
+      await turnContext.sendActivity(ICON_CLOWN_FACE);
+
+      return true;
+    }
+
+    return false;
   }
 
   /**
@@ -426,6 +518,16 @@ class MessageService {
       }
     }
   };
+
+  /**
+   * Method send typing message
+   *
+   * @param {Partial<ConversationReference>} conversationReference
+   */
+  public async sendTyping(conversationReference: Partial<ConversationReference>) {
+    const continuationTurnContext = new TurnContext(this.adapter, conversationReference);
+    await continuationTurnContext.sendActivities([{ type: 'typing' }]);
+  }
 }
 
 export default MessageService;

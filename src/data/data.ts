@@ -20,6 +20,14 @@ export const commands = [
     description: 'Migrate branch',
   },
   {
+    exampleCommand: 'im mồm',
+    description: 'Mute bot',
+  },
+  {
+    exampleCommand: 'nói đi',
+    description: 'Unmute bot',
+  },
+  {
     exampleCommand: '--help',
     description: 'Show all command',
   },
