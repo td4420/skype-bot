@@ -23,7 +23,7 @@ import {
   REPO_URL_REGEX,
 } from '@/utils/const';
 import { PrismaClient } from '@prisma/client';
-import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
+import { BotFrameworkAdapter, ConversationReference, MessageFactory, TurnContext } from 'botbuilder';
 import AMQPService from './amqp.service';
 import BitbucketService from './bitbucket.service';
 
@@ -437,12 +437,12 @@ class MessageService {
         }
       }
     });
-    if (countParamDay != 1) {
+    if (countParamDay != 1 || !day) {
       await turnContext.sendActivity(DEFAULT_MESSAGE);
     } else {
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
-      await turnContext.sendActivity(`<b raw_pre="*" raw_post="*">Checking list invalid branch . . .</b>`);
-      const queueData = { queueName: CHECK_BRANCH_INVALID_QUEUE, data: { day, conversationReference } };
+      const { id: messageId } = await turnContext.sendActivity(`<b raw_pre="*" raw_post="*">Checking list invalid branch . . .</b>`);
+      const queueData = { queueName: CHECK_BRANCH_INVALID_QUEUE, data: { day, conversationReference, messageId } };
       await this.amqpService.handleQueue(queueData);
     }
   }
@@ -452,8 +452,9 @@ class MessageService {
    *
    * @param {Partial<ConversationReference>} conversationReference
    * @param {number} day
+   * @param {string} messageId
    */
-  public async handleListInvalidBranch(conversationReference: Partial<ConversationReference>, day: number) {
+  public async handleListInvalidBranch(conversationReference: Partial<ConversationReference>, day: number, messageId: string) {
     const conversation = await this.conversation.findUnique({
       where: {
         conversationId: conversationReference.conversation.id,
@@ -469,9 +470,12 @@ class MessageService {
       }
       let message = '<b raw_pre="*" raw_post="*">List branch invalid:</b> \n';
       branches.map(item => {
-        message = `${message} ${item.name}  - ${item.links.html.href} \n`;
+        message = `${message} <b raw_pre="*" raw_post="*">${item.name} :</b> ${this.bitbucketService.getBranchLink(
+          conversation.repository.fullName,
+          item.name,
+        )} \n`;
       });
-      await this.continueConversation(conversationReference, message);
+      await this.continueConversation(conversationReference, message, false, messageId);
     }
   }
 
@@ -481,10 +485,22 @@ class MessageService {
    * @param {Partial<ConversationReference>} conversationReference
    * @param {string} message
    */
-  public continueConversation = async (conversationReference: Partial<ConversationReference>, message: string, tagAll?: boolean) => {
+  public continueConversation = async (
+    conversationReference: Partial<ConversationReference>,
+    message: string,
+    tagAll?: boolean,
+    messageId?: string,
+  ) => {
     const continuationTurnContext = new TurnContext(this.adapter, conversationReference);
     const messageToSend = tagAll ? `<at id="*">all</at> ${message}` : message;
-    await continuationTurnContext.sendActivity(messageToSend);
+    if (messageId) {
+      const newActivity = MessageFactory.text(messageToSend);
+      newActivity.id = messageId;
+
+      await continuationTurnContext.updateActivity(newActivity);
+    } else {
+      await continuationTurnContext.sendActivity(messageToSend);
+    }
   };
 
   /**
@@ -505,17 +521,17 @@ class MessageService {
     });
 
     if (repository) {
-      await this.branch.create({
-        data: {
-          repositoryId: repository.id,
-          name: branchName,
-          updateAt: new Date(),
-        },
-      });
-
       const { success, data } = await this.bitbucketService.getBranchModels(repoName, repository.accessToken);
       if (success && data) {
         const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, data.production.name, repository.accessToken);
+        await this.branch.create({
+          data: {
+            repositoryId: repository.id,
+            name: branchName,
+            updateAt: new Date(),
+            isUptoDate,
+          },
+        });
         if (!isUptoDate) {
           const message = `Invalid: Branch ${branchName} is not up to date with: ${data.production.name} \n Commit by: ${authorName}`;
           const conversations = repository.conversations;
@@ -527,6 +543,14 @@ class MessageService {
           );
         }
       } else {
+        await this.branch.create({
+          data: {
+            repositoryId: repository.id,
+            name: branchName,
+            updateAt: new Date(),
+          },
+        });
+
         const conversations = repository.conversations;
         await Promise.all(
           conversations.map(async conversation => {

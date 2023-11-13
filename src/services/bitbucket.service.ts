@@ -1,7 +1,9 @@
 import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, PAGE_LENGTH } from '@/utils/const';
 import { getApi } from '@/utils/fetchApi';
+import { PrismaClient } from '@prisma/client';
 
 class BitbucketService {
+  public branch = new PrismaClient().branch;
   /**
    * Method to get all branches not updated for a certain period of time.
    *
@@ -49,6 +51,36 @@ class BitbucketService {
   }
 
   /**
+   * Method get branch not update since specific day
+   *
+   * @param {string} repoName
+   * @param {string} maxDay
+   * @returns
+   */
+  public async getAllBranchNotUpdate(repoName: string, maxDay: number) {
+    try {
+      const date = new Date();
+      date.setDate(date.getDate() - maxDay);
+
+      const branches = await this.branch.findMany({
+        where: {
+          repository: {
+            fullName: repoName,
+          },
+          isUptoDate: false,
+          updateAt: {
+            lt: date,
+          },
+        },
+      });
+
+      return branches;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /**
    * Method check branch is up to date with development branch
    *
    * @param {string} branchName
@@ -66,6 +98,17 @@ class BitbucketService {
   }
 
   /**
+   * Method get branch link
+   *
+   * @param {string} repoName
+   * @param {string} branchName
+   * @returns
+   */
+  public getBranchLink(repoName: string, branchName: string) {
+    return `https://bitbucket.org/${repoName}/branch/${branchName}`;
+  }
+
+  /**
    * Method get list branch invalid
    *
    * @param {number} maxDay
@@ -75,7 +118,7 @@ class BitbucketService {
     const { success, data } = await this.getBranchModels(repoName, token);
     if (success && data) {
       const destinationBranch = data.production.name;
-      const listBranchInvalid = await this.getAllBranches(repoName, token, maxDay);
+      const listBranchInvalid = await this.getAllBranchNotUpdate(repoName, maxDay);
       if (!listBranchInvalid) {
         return null;
       }
@@ -90,6 +133,20 @@ class BitbucketService {
           listValid.push(listBranchInvalid[i]);
         }
       }
+
+      await this.branch.updateMany({
+        where: {
+          repository: {
+            fullName: repoName,
+          },
+          name: {
+            in: listValid.map(item => item.name),
+          },
+        },
+        data: {
+          isUptoDate: true,
+        },
+      });
 
       return listInvalid;
     } else {

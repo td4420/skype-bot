@@ -79,9 +79,9 @@ export class App {
     await this.channel.assertQueue(CHECK_BRANCH_INVALID_QUEUE);
     await this.channel.consume(CHECK_BRANCH_INVALID_QUEUE, async data => {
       const queueData = JSON.parse(`${Buffer.from(data.content)}`);
-      const { day, conversationReference } = queueData;
-      if (day && conversationReference) {
-        await this.messageService.handleListInvalidBranch(conversationReference, day);
+      const { day, conversationReference, messageId } = queueData;
+      if (day && conversationReference && messageId) {
+        await this.messageService.handleListInvalidBranch(conversationReference, day, messageId);
       }
       this.channel.ack(data);
     });

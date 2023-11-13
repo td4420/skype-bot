@@ -35,6 +35,7 @@ model Branch {
   name         String
   repositoryId Int
   updateAt     DateTime
+  isUptoDate   Boolean    @default(false)
   repository   Repository @relation(fields: [repositoryId], references: [id])
 }
 

@@ -20,21 +20,6 @@ export class MessageController {
     appPassword: process.env.APP_PASSWORD,
   });
 
-  public testEndpoint = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const conversationReference: any = {
-      bot: { id: '28:8090c97b-7191-4768-a4db-42800afd35fd', name: 'KDTD' },
-      user: { id: '29:1ac_BpGEpoC-z0c2NoshQTnYN9EzjjuHyG2wxsfA4vWtmBycE_JOlWoG0-U2I-wIJ', name: 'Trọng Đạo' },
-      locale: 'en-US',
-      channelId: 'skype',
-      activityId: '1699840733493',
-      serviceUrl: 'https://smba.trafficmanager.net/apis/',
-      conversation: { id: '19:28f574bf16984295bd8dc333120e3c03@thread.skype', isGroup: true },
-    };
-    // this.messageService.sendTyping(conversationReference);
-    this.messageService.continueConversation(conversationReference, DROP_MIC);
-    res.status(200).json({ success: true, data: 'ok', message: 'listenMessage' });
-  };
-
   /**
    * Method handle message incoming
    *
@@ -92,9 +77,14 @@ export class MessageController {
             name: branchName,
             repositoryId: prismaRepository.id,
           },
-          data: {
-            updateAt: new Date(newBranch.target.date),
-          },
+          data: !oldBranch
+            ? {
+                updateAt: new Date(newBranch.target.date),
+              }
+            : {
+                updateAt: new Date(newBranch.target.date),
+                isUptoDate: false,
+              },
         });
       }
       res.status(200).json({ success: true, message: 'handleNewPushEvent' });
