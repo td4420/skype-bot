@@ -1,10 +1,10 @@
 import axios from 'axios';
 
-export const getApi = async (url: string) => {
+export const getApi = async (url: string, token: string) => {
   return await axios
     .get(url, {
       headers: {
-        Authorization: `Bearer ${process.env.ACCESS_TOKEN}`,
+        Authorization: `Bearer ${token}`,
         Accept: 'application/json',
       },
     })

@@ -57,7 +57,7 @@ class CronController {
           id: id,
         },
       });
-      res.status(200).json({ success: true, data: schedule, message: 'createSchedule' });
+      res.status(200).json({ success: true, data: schedule, message: 'findSchedule' });
     } catch (error) {
       next(error);
     }

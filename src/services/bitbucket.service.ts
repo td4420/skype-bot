@@ -8,9 +8,9 @@ class BitbucketService {
    * @param {number} maxDay
    * @returns
    */
-  public async getAllBranches(repoName: string, maxDay: number, isGetAll?: boolean): Promise<Array<any>> {
+  public async getAllBranches(repoName: string, token: string, maxDay: number, isGetAll?: boolean): Promise<Array<any>> {
     const urlEndpoint = `${BIT_BUCKET_API_SERVER}${repoName}${ALL_BRANCHES_END_POINT}?pagelen=${PAGE_LENGTH}`;
-    const { success, data } = await getApi(urlEndpoint);
+    const { success, data } = await getApi(urlEndpoint, token);
     if (success) {
       const { values: branches, size } = data;
       const maxPage = parseInt((size / 10).toString()) + 1;
@@ -27,7 +27,7 @@ class BitbucketService {
       }, []);
 
       for (let i = 2; i <= maxPage; i++) {
-        const { success, data } = await getApi(`${urlEndpoint}&page=${i}`);
+        const { success, data } = await getApi(`${urlEndpoint}&page=${i}`, token);
         if (success && data) {
           const { values: pageBranches } = data;
           const invalidBranches = pageBranches.reduce((invalidBranches, branch) => {
@@ -55,9 +55,9 @@ class BitbucketService {
    * @param {string} developmentBranch
    * @returns boolean
    */
-  public async isUptoDate(repoName: string, branchName: string, developmentBranch: string): Promise<boolean> {
+  public async isUptoDate(repoName: string, branchName: string, developmentBranch: string, token: string): Promise<boolean> {
     const params = `/commits/${branchName}?exclude=${developmentBranch}`;
-    const { success, data } = await getApi(`${BIT_BUCKET_API_SERVER}${repoName}${params}`);
+    const { success, data } = await getApi(`${BIT_BUCKET_API_SERVER}${repoName}${params}`, token);
     if (success) {
       return data.values.length == 0;
     }
@@ -71,11 +71,11 @@ class BitbucketService {
    * @param {number} maxDay
    * @returns
    */
-  public async getAllBranchesInvalid(repoName: string, maxDay: number) {
-    const listBranchInvalid = await this.getAllBranches(repoName, maxDay);
+  public async getAllBranchesInvalid(repoName: string, token: string, maxDay: number) {
+    const listBranchInvalid = await this.getAllBranches(repoName, token, maxDay);
     const listInvalid = [];
     for (let i = 0; i < listBranchInvalid.length; i++) {
-      const isUptoDate = await this.isUptoDate(repoName, listBranchInvalid[i].name, DEVELOPMENT_BRANCH);
+      const isUptoDate = await this.isUptoDate(repoName, listBranchInvalid[i].name, DEVELOPMENT_BRANCH, token);
       if (!isUptoDate) {
         listInvalid.push(listBranchInvalid[i]);
       }
@@ -92,10 +92,10 @@ class BitbucketService {
    * @param {string} destinationBranch
    * @returns
    */
-  public getListPR = async (repoName: string, sourceBranch: string, destinationBranch: string): Promise<string[]> => {
+  public getListPR = async (repoName: string, sourceBranch: string, destinationBranch: string, token: string): Promise<string[]> => {
     const params = `/pullrequests?q=source.branch.name="${sourceBranch}"+AND+destination.branch.name="${destinationBranch}"`;
     const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
-    const { success, data } = await getApi(url);
+    const { success, data } = await getApi(url, token);
     if (success) {
       return data.values.map(item => item.links.html.href);
     }

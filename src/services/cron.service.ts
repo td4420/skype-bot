@@ -1,15 +1,24 @@
 import { Conversation, Prisma, PrismaClient, Schedule } from '@prisma/client';
 import * as cron from 'node-cron';
-import { arrayToString } from 'cron-converter';
 import MessageService from './message.service';
 import { ConversationReference } from 'botbuilder';
-import { getDefaultDayOfMonths, getDefaultDayOfWeeks, getDefaultHours, getDefaultMinutes, getDefaultMonths } from '@/utils/functions';
 
 class CronService {
   public schedule = new PrismaClient().schedule;
   public messageService = new MessageService();
 
   public initCron = async () => {
+    cron.schedule('* * * * *', async () => {
+      await this.handleOneTimeCron();
+      await this.handleCronMultipleTime();
+    });
+  };
+
+  /**
+   * Init multiple time execute cron
+   */
+  private handleCronMultipleTime = async () => {
+    const today = new Date();
     const schedules = (await this.getList({
       where: {
         isActive: true,
@@ -23,61 +32,66 @@ class CronService {
       },
     })) as (Schedule & { conversation: Conversation })[];
 
-    /**
-     * Init multiple time execute cron
-     */
-    schedules.map(schedule => {
-      const minutes = (schedule.minutes as number[]) ?? getDefaultMinutes();
-      const hours = (schedule.hours as number[]) ?? getDefaultHours();
-      const dayOfMonths = (schedule.dayOfMonths as number[]) ?? getDefaultDayOfMonths();
-      const months = (schedule.months as number[]) ?? getDefaultMonths();
-      const dayOfWeeks = (schedule.dayOfWeeks as number[]) ?? getDefaultDayOfWeeks();
-      const cronSchedule = arrayToString([minutes, hours, dayOfMonths, months, dayOfWeeks]);
+    await Promise.all(
+      schedules.map(async schedule => {
+        const minutes = (schedule.minutes as number[]) ?? [];
+        const hours = (schedule.hours as number[]) ?? [];
+        const dayOfMonths = (schedule.dayOfMonths as number[]) ?? [];
+        const months = (schedule.months as number[]) ?? [];
+        const dayOfWeeks = (schedule.dayOfWeeks as number[]) ?? [];
 
-      const conversationReference = schedule.conversation.conversationReference as Partial<ConversationReference>;
-      const content = schedule.content;
-      cron.schedule(cronSchedule, async () => {
-        await this.messageService.continueConversation(conversationReference, content, true);
-      });
-    });
+        if (
+          (minutes.length == 0 || minutes.includes(today.getMinutes())) &&
+          (hours.length == 0 || hours.includes(today.getHours())) &&
+          (dayOfMonths.length == 0 || dayOfMonths.includes(today.getDate())) &&
+          (months.length == 0 || months.includes(today.getMonth() + 1)) &&
+          (dayOfWeeks.length == 0 || dayOfWeeks.includes(today.getDay()))
+        ) {
+          const conversationReference = schedule.conversation.conversationReference as Partial<ConversationReference>;
+          const content = schedule.content;
+          await this.messageService.continueConversation(conversationReference, content, true);
+        }
+      }),
+    );
+  };
 
-    /**
-     * Handle onetime cron
-     */
-    cron.schedule('* * * * *', async () => {
-      const currentTime = new Date().getTime();
-      const listRunOneTime = (await this.getList({
-        where: {
-          isActive: true,
-          isRunOneTime: true,
-          conversation: {
-            active: true,
-          },
+  /**
+   * Handle onetime cron
+   */
+  private handleOneTimeCron = async () => {
+    const today = new Date();
+
+    const listRunOneTime = (await this.getList({
+      where: {
+        isActive: true,
+        isRunOneTime: true,
+        conversation: {
+          active: true,
         },
-        include: {
-          conversation: true,
-        },
-      })) as (Schedule & { conversation: Conversation })[];
+      },
+      include: {
+        conversation: true,
+      },
+    })) as (Schedule & { conversation: Conversation })[];
 
-      await Promise.all(
-        listRunOneTime.map(async cron => {
-          const cronDate = new Date(cron.oneTimeDate);
-          if (Math.abs(currentTime - cronDate.getTime()) < 60 * 1000) {
-            const conversationReference = cron.conversation.conversationReference as Partial<ConversationReference>;
-            const content = cron.content;
-            await this.messageService.continueConversation(conversationReference, content, true);
-            await this.updateSchedule({
-              where: {
-                id: cron.id,
-              },
-              data: {
-                isActive: false,
-              },
-            });
-          }
-        }),
-      );
-    });
+    await Promise.all(
+      listRunOneTime.map(async cron => {
+        const cronDate = new Date(cron.oneTimeDate);
+        if (Math.abs(today.getTime() - cronDate.getTime()) < 60 * 1000) {
+          const conversationReference = cron.conversation.conversationReference as Partial<ConversationReference>;
+          const content = cron.content;
+          await this.messageService.continueConversation(conversationReference, content, true);
+          await this.updateSchedule({
+            where: {
+              id: cron.id,
+            },
+            data: {
+              isActive: false,
+            },
+          });
+        }
+      }),
+    );
   };
 
   public getList = async (args?: Prisma.ScheduleFindManyArgs) => {

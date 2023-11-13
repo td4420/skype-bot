@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { Routes } from '@interfaces/routes.interface';
 import CronController from '@/controllers/cron.controller';
+import { AuthMiddleware } from '@/middlewares/auth.middleware';
 
 export class CronRoute implements Routes {
   public path = '/crons';
@@ -12,9 +13,9 @@ export class CronRoute implements Routes {
   }
 
   private initializeRoutes() {
-    this.router.get(this.path, this.cronController.getList);
-    this.router.get(`${this.path}/:id`, this.cronController.getById);
-    this.router.post(`${this.path}/create`, this.cronController.createNewSchedule);
-    this.router.post(`${this.path}/update`, this.cronController.updateNewSchedule);
+    this.router.get(this.path, AuthMiddleware, this.cronController.getList);
+    this.router.get(`${this.path}/:id`, AuthMiddleware, this.cronController.getById);
+    this.router.post(`${this.path}/create`, AuthMiddleware, this.cronController.createNewSchedule);
+    this.router.post(`${this.path}/update`, AuthMiddleware, this.cronController.updateNewSchedule);
   }
 }

@@ -16,6 +16,10 @@ export const commands = [
     description: 'Check list invalid branch',
   },
   {
+    exampleCommand: 'branch:migrate',
+    description: 'Migrate branch',
+  },
+  {
     exampleCommand: '--help',
     description: 'Show all command',
   },

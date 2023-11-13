@@ -25,7 +25,7 @@ model Conversation {
 model Repository {
   id            Int            @id @default(autoincrement())
   fullName      String         @unique
-  accessToken   String?
+  accessToken   String?        @db.Text
   conversations Conversation[]
   branches      Branch[]
 }
@@ -41,7 +41,7 @@ model Branch {
 model Schedule {
   id             Int          @id @default(autoincrement())
   conversationId Int
-  content        String
+  content        String       @db.Text
   isRunOneTime   Boolean
   isActive       Boolean
   minutes        Json?

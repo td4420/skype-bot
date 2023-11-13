@@ -12,6 +12,8 @@ import {
   DEVELOPMENT_BRANCH,
   COMMAND_GET_PR,
   COMMAND_LIST,
+  PREFIX_COMMAND_REGISTER_BOT,
+  COMMAND_MIGRATE_BRANCH,
 } from '@/utils/const';
 import { BotFrameworkAdapter, ConversationReference, TurnContext } from 'botbuilder';
 import BitbucketService from './bitbucket.service';
@@ -61,15 +63,33 @@ class MessageService {
       const utterance = message.split(' ');
       const [command, ...args] = utterance;
 
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      const conversationId = conversationReference.conversation.id;
+      const conversation = await this.conversation.findUnique({
+        where: {
+          conversationId: conversationId,
+        },
+        select: {
+          active: true,
+        },
+      });
+
+      if (conversation && !conversation.active) {
+        return;
+      }
+
       switch (command) {
         case COMMAND_LIST:
           await this.showListCommand(turnContext, args);
           break;
         case COMMAND_REGISTER_BOT:
-          await this.registerConversation(turnContext, args);
+          await this.registerConversation(turnContext);
           break;
         case COMMAND_REGISTER_REPO:
           await this.registerRepository(turnContext);
+          break;
+        case COMMAND_MIGRATE_BRANCH:
+          await this.migrateBranch(turnContext);
           break;
         case COMMAND_CHECK_BRANCH_INVALID:
           await this.checkListInvalidBranch(turnContext, args);
@@ -131,7 +151,12 @@ class MessageService {
     });
     if (conversation) {
       const [sourceBranch, destinationBranch] = args;
-      const listPRs = await this.bitbucketService.getListPR(conversation.repository.fullName, sourceBranch, destinationBranch);
+      const listPRs = await this.bitbucketService.getListPR(
+        conversation.repository.fullName,
+        sourceBranch,
+        destinationBranch,
+        conversation.repository.accessToken,
+      );
 
       if (listPRs.length) {
         const message = listPRs.reduce((currentMessage, prLink) => {
@@ -162,12 +187,16 @@ class MessageService {
     const message = this.handleMessage(turnContext).replace(HTML_TAG_REGEX, '');
 
     const utterance = message.split(PREFIX_COMMAND_REGISTER_REPO);
-    const repoUrl = utterance[1];
-    const repoFullName = repoUrl.match(REPO_URL_REGEX) ? repoUrl.match(REPO_URL_REGEX)[1] : '';
-    if (repoFullName) {
-      await turnContext.sendActivity('Processing setup repository');
-      const queueData = { queueName: REGISTER_REPOSITORY_QUEUE, data: { conversationReference, repoFullName } };
-      await this.amqpService.handleQueue(queueData);
+    if (utterance.length == 2) {
+      const repoUrl = utterance[1];
+      const repoFullName = repoUrl.match(REPO_URL_REGEX) ? repoUrl.match(REPO_URL_REGEX)[1] : '';
+      if (repoFullName) {
+        await turnContext.sendActivity('Processing setup repository');
+        const queueData = { queueName: REGISTER_REPOSITORY_QUEUE, data: { conversationReference, repoFullName } };
+        await this.amqpService.handleQueue(queueData);
+      }
+    } else {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
     }
   }
 
@@ -190,7 +219,7 @@ class MessageService {
     });
 
     if (!isExisted) {
-      const repository = await this.repository.create({
+      await this.repository.create({
         data: {
           fullName,
           conversations: {
@@ -200,23 +229,60 @@ class MessageService {
           },
         },
       });
-
-      const branches = await this.bitbucketService.getAllBranches(fullName, 0, true);
-      const listBranchData = [];
-      branches.map(branch => {
-        listBranchData.push({
-          name: branch.name,
-          updateAt: new Date(branch.target.date),
-          repositoryId: repository.id,
-        });
-      });
-
-      await this.branch.createMany({
-        data: listBranchData,
-      });
     }
 
     await this.continueConversation(conversationReference, 'Register repository success');
+  }
+
+  /**
+   * Method migrate branch
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  public async migrateBranch(turnContext: TurnContext) {
+    const message = this.handleMessage(turnContext);
+    if (message != COMMAND_MIGRATE_BRANCH) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+      return;
+    }
+
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const conversationId = conversationReference.conversation.id;
+
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId,
+      },
+      include: {
+        repository: true,
+      },
+    });
+
+    if (!conversation) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
+      return;
+    }
+
+    const {
+      repository: { id, fullName, accessToken },
+    } = conversation;
+
+    const branches = await this.bitbucketService.getAllBranches(fullName, accessToken, 0, true);
+    const listBranchData = [];
+    branches.map(branch => {
+      listBranchData.push({
+        name: branch.name,
+        updateAt: new Date(branch.target.date),
+        repositoryId: id,
+      });
+    });
+
+    await this.branch.createMany({
+      data: listBranchData,
+    });
+
+    await turnContext.sendActivity('Migrate branch success');
   }
 
   /**
@@ -225,20 +291,12 @@ class MessageService {
    * @param {TurnContext} turnContext
    * @param {string[]} args
    */
-  private async registerConversation(turnContext: TurnContext, args: string[]) {
-    let conversationName = '';
-    let countParamName = 0;
-    args.map(item => {
-      const argsData = item.split('=');
-      if (argsData[0] == 'name') {
-        countParamName++;
-        conversationName = argsData[1];
-      }
-    });
+  private async registerConversation(turnContext: TurnContext) {
+    //Remove html tag
+    const message = this.handleMessage(turnContext).replace(HTML_TAG_REGEX, '');
 
-    if (countParamName != 1) {
-      await turnContext.sendActivity(DEFAULT_MESSAGE);
-    } else {
+    const utterance = message.split(PREFIX_COMMAND_REGISTER_BOT);
+    if (utterance.length == 2) {
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
       const conversationId = conversationReference.conversation.id;
       const isExisted = await this.conversation.findUnique({
@@ -249,6 +307,7 @@ class MessageService {
       if (isExisted) {
         await turnContext.sendActivity('Conversation is registered');
       } else {
+        const conversationName = utterance[1];
         await this.conversation.create({
           data: {
             conversationReference: JSON.parse(JSON.stringify(conversationReference)),
@@ -260,6 +319,8 @@ class MessageService {
 
         await turnContext.sendActivity('Conversation is registered');
       }
+    } else {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
     }
   }
 
@@ -275,9 +336,9 @@ class MessageService {
     args.map(item => {
       const argsData = item.split('=');
       if (argsData[0] == 'day') {
-        countParamDay++;
         if (!isNaN(Number(argsData[1]))) {
           day = Number(argsData[1]);
+          countParamDay++;
         }
       }
     });
@@ -307,7 +368,7 @@ class MessageService {
       },
     });
     if (conversation) {
-      const branches = await this.bitbucketService.getAllBranchesInvalid(conversation.repository.fullName, day);
+      const branches = await this.bitbucketService.getAllBranchesInvalid(conversation.repository.fullName, conversation.repository.accessToken, day);
       let message = '<b raw_pre="*" raw_post="*">List branch invalid:</b> \n';
       branches.map(item => {
         message = `${message} ${item.name}  - ${item.links.html.href} \n`;
@@ -336,17 +397,26 @@ class MessageService {
    * @param {string} authorName
    */
   public handleNewBranch = async (repoName: string, branchName: string, authorName: string) => {
-    const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, DEVELOPMENT_BRANCH);
-    if (!isUptoDate) {
-      const repository = await this.repository.findUnique({
-        where: {
-          fullName: repoName,
-        },
-        include: {
-          conversations: true,
+    const repository = await this.repository.findUnique({
+      where: {
+        fullName: repoName,
+      },
+      include: {
+        conversations: true,
+      },
+    });
+
+    if (repository) {
+      await this.branch.create({
+        data: {
+          repositoryId: repository.id,
+          name: branchName,
+          updateAt: new Date(),
         },
       });
-      if (repository) {
+
+      const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, DEVELOPMENT_BRANCH, repository.accessToken);
+      if (!isUptoDate) {
         const message = `Invalid: Branch ${branchName} is not up to date with: ${DEVELOPMENT_BRANCH} \n Commit by: ${authorName}`;
         const conversations = repository.conversations;
         conversations.map(conversation => {

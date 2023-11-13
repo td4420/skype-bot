@@ -6,6 +6,14 @@ class RepositoryService {
   public getList = async (args?: Prisma.RepositoryFindManyArgs) => {
     return await this.repository.findMany(args);
   };
+
+  public findUniqueRepository = async (args: Prisma.RepositoryFindUniqueArgs) => {
+    return await this.repository.findUnique(args);
+  };
+
+  public updateRepository = async (args: Prisma.RepositoryUpdateArgs) => {
+    return await this.repository.update(args);
+  };
 }
 
 export default RepositoryService;

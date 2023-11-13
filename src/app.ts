@@ -37,7 +37,7 @@ export class App {
     this.initializeRoutes(routes);
     this.initializeSwagger();
     this.initializeErrorHandling();
-    // this.cronService.initCron();
+    this.cronService.initCron();
     this.listenQueue();
   }
 
