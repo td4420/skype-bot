@@ -12,7 +12,7 @@ import {
   COMMAND_REGISTER_REPO,
   COMMAND_UNMUTE,
   DEFAULT_MESSAGE,
-  DEVELOPMENT_BRANCH,
+  DEFAULT_MESSAGE_ERROR,
   DO_NOT_TALK,
   DROP_MIC,
   HTML_TAG_REGEX,
@@ -352,7 +352,7 @@ class MessageService {
     });
 
     if (!conversation) {
-      await turnContext.sendActivity(DEFAULT_MESSAGE);
+      await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
       return;
     }
 
@@ -361,6 +361,9 @@ class MessageService {
     } = conversation;
 
     const branches = await this.bitbucketService.getAllBranches(fullName, accessToken, 0, true);
+    if (!branches) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE_ERROR);
+    }
     const listBranchData = [];
     branches.map(branch => {
       listBranchData.push({
@@ -461,6 +464,9 @@ class MessageService {
     });
     if (conversation) {
       const branches = await this.bitbucketService.getAllBranchesInvalid(conversation.repository.fullName, conversation.repository.accessToken, day);
+      if (!branches) {
+        await this.continueConversation(conversationReference, DEFAULT_MESSAGE_ERROR);
+      }
       let message = '<b raw_pre="*" raw_post="*">List branch invalid:</b> \n';
       branches.map(item => {
         message = `${message} ${item.name}  - ${item.links.html.href} \n`;
@@ -507,14 +513,27 @@ class MessageService {
         },
       });
 
-      const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, DEVELOPMENT_BRANCH, repository.accessToken);
-      if (!isUptoDate) {
-        const message = `Invalid: Branch ${branchName} is not up to date with: ${DEVELOPMENT_BRANCH} \n Commit by: ${authorName}`;
+      const { success, data } = await this.bitbucketService.getBranchModels(repoName, repository.accessToken);
+      if (success && data) {
+        const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, data.production.name, repository.accessToken);
+        if (!isUptoDate) {
+          const message = `Invalid: Branch ${branchName} is not up to date with: ${data.production.name} \n Commit by: ${authorName}`;
+          const conversations = repository.conversations;
+          await Promise.all(
+            conversations.map(conversation => {
+              const conversationReference = conversation.conversationReference as Partial<ConversationReference>;
+              this.continueConversation(conversationReference, message);
+            }),
+          );
+        }
+      } else {
         const conversations = repository.conversations;
-        conversations.map(conversation => {
-          const conversationReference = conversation.conversationReference as Partial<ConversationReference>;
-          this.continueConversation(conversationReference, message);
-        });
+        await Promise.all(
+          conversations.map(async conversation => {
+            const conversationReference = conversation.conversationReference as Partial<ConversationReference>;
+            await this.continueConversation(conversationReference, DEFAULT_MESSAGE_ERROR);
+          }),
+        );
       }
     }
   };

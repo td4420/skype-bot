@@ -1,4 +1,4 @@
-import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, DEVELOPMENT_BRANCH, PAGE_LENGTH } from '@/utils/const';
+import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, PAGE_LENGTH } from '@/utils/const';
 import { getApi } from '@/utils/fetchApi';
 
 class BitbucketService {
@@ -44,7 +44,7 @@ class BitbucketService {
 
       return listBranchInvalid;
     } else {
-      return [];
+      return null;
     }
   }
 
@@ -72,16 +72,41 @@ class BitbucketService {
    * @returns
    */
   public async getAllBranchesInvalid(repoName: string, token: string, maxDay: number) {
-    const listBranchInvalid = await this.getAllBranches(repoName, token, maxDay);
-    const listInvalid = [];
-    for (let i = 0; i < listBranchInvalid.length; i++) {
-      const isUptoDate = await this.isUptoDate(repoName, listBranchInvalid[i].name, DEVELOPMENT_BRANCH, token);
-      if (!isUptoDate) {
-        listInvalid.push(listBranchInvalid[i]);
+    const { success, data } = await this.getBranchModels(repoName, token);
+    if (success && data) {
+      const destinationBranch = data.production.name;
+      const listBranchInvalid = await this.getAllBranches(repoName, token, maxDay);
+      if (!listBranchInvalid) {
+        return null;
       }
-    }
 
-    return listInvalid;
+      const listInvalid = [];
+      const listValid = [];
+      for (let i = 0; i < listBranchInvalid.length; i++) {
+        const isUptoDate = await this.isUptoDate(repoName, listBranchInvalid[i].name, destinationBranch, token);
+        if (!isUptoDate) {
+          listInvalid.push(listBranchInvalid[i]);
+        } else {
+          listValid.push(listBranchInvalid[i]);
+        }
+      }
+
+      return listInvalid;
+    } else {
+      return null;
+    }
+  }
+
+  /**
+   * Method get branch model
+   *
+   * @param {string} repoName
+   * @param {string} token
+   * @returns
+   */
+  public async getBranchModels(repoName: string, token: string) {
+    const getModelBranchEndPoint = `${BIT_BUCKET_API_SERVER}${repoName}/branching-model`;
+    return await getApi(getModelBranchEndPoint, token);
   }
 
   /**
