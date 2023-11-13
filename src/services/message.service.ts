@@ -10,6 +10,7 @@ import {
   COMMAND_MUTE,
   COMMAND_REGISTER_BOT,
   COMMAND_REGISTER_REPO,
+  COMMAND_SHOW_ADMIN_URL,
   COMMAND_UNMUTE,
   DEFAULT_MESSAGE,
   DEFAULT_MESSAGE_ERROR,
@@ -95,6 +96,9 @@ class MessageService {
         case COMMAND_LIST:
           await this.showListCommand(turnContext, args);
           break;
+        case COMMAND_SHOW_ADMIN_URL:
+          await this.getAdminUrl(turnContext);
+          break;
         case COMMAND_REGISTER_BOT:
           await this.registerConversation(turnContext);
           break;
@@ -117,6 +121,15 @@ class MessageService {
           await this.amqpService.handleQueue(queueData);
           break;
       }
+    }
+  }
+
+  private async getAdminUrl(turnContext: TurnContext) {
+    const message = this.handleMessage(turnContext);
+    if (message == COMMAND_SHOW_ADMIN_URL) {
+      await turnContext.sendActivity(process.env.ADMIN_URL ?? ICON_CLOWN_FACE);
+    } else {
+      await turnContext.sendActivity(DEFAULT_MESSAGE);
     }
   }
 

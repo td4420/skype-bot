@@ -28,6 +28,10 @@ export const commands = [
     description: 'Unmute bot',
   },
   {
+    exampleCommand: '--admin',
+    description: 'Show admin url',
+  },
+  {
     exampleCommand: '--help',
     description: 'Show all command',
   },
