@@ -5,7 +5,6 @@ import { OpenAIService } from '@/services/openAI.service';
 import AMQPService from '@/services/amqp.service';
 import MessageService from '@/services/message.service';
 import { PrismaClient } from '@prisma/client';
-import { DROP_MIC } from '@/utils/const';
 
 export class MessageController {
   public bitbucketService = new BitbucketService();

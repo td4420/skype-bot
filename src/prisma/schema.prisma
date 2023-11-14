@@ -17,6 +17,7 @@ model Conversation {
   conversationId        String      @unique
   isGroup               Boolean
   active                Boolean     @default(true)
+  admin                 Json?
   repositoryId          Int?
   repository            Repository? @relation(fields: [repositoryId], references: [id])
   schedule              Schedule[]

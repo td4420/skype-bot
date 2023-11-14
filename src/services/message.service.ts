@@ -10,6 +10,7 @@ import {
   COMMAND_MUTE,
   COMMAND_REGISTER_BOT,
   COMMAND_REGISTER_REPO,
+  COMMAND_SET_ADMIN,
   COMMAND_SHOW_ADMIN_URL,
   COMMAND_UNMUTE,
   DEFAULT_MESSAGE,
@@ -23,7 +24,7 @@ import {
   REGISTER_REPOSITORY_QUEUE,
   REPO_URL_REGEX,
 } from '@/utils/const';
-import { PrismaClient } from '@prisma/client';
+import { Conversation, PrismaClient } from '@prisma/client';
 import { BotFrameworkAdapter, ConversationReference, MessageFactory, TurnContext } from 'botbuilder';
 import AMQPService from './amqp.service';
 import BitbucketService from './bitbucket.service';
@@ -59,6 +60,23 @@ class MessageService {
     return turnContext.activity.channelData.text;
   }
 
+  private async isHavePermission(turnContext: TurnContext, conversation?: Conversation) {
+    const senderId = turnContext.activity.from.id;
+    if (senderId == process.env.ROOT_ADMIN_ID) {
+      return true;
+    }
+    if (!conversation) {
+      return false;
+    }
+    const listAdmin = conversation.admin as string[];
+    return [process.env.ROOT_ADMIN_ID, ...listAdmin].includes(senderId);
+  }
+
+  private async isNeedPermission(commandString: string) {
+    const command = commands.find(item => item.command == commandString);
+    return command ? command.protected : false;
+  }
+
   /**
    * Detect command
    *
@@ -66,35 +84,57 @@ class MessageService {
    */
   public async commandHandle(turnContext: TurnContext) {
     if (turnContext.activity.type === 'message') {
-      const isMuteCommand = await this.muteBot(turnContext);
-      const isUnmuteCommand = await this.unmuteBot(turnContext);
-      if (isMuteCommand || isUnmuteCommand) {
-        return;
-      }
-
       const message = this.handleMessage(turnContext);
-      const utterance = message.split(' ');
-      const [command, ...args] = utterance;
-
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
       const conversationId = conversationReference.conversation.id;
-      const conversation = await this.conversation.findUnique({
+      const conversation = (await this.conversation.findUnique({
         where: {
           conversationId: conversationId,
         },
         select: {
           active: true,
+          admin: true,
         },
-      });
+      })) as Conversation;
+
+      const haveAccess = await this.isHavePermission(turnContext, conversation);
 
       if (conversation && !conversation.active) {
+        if (message == COMMAND_UNMUTE) {
+          await this.unmuteBot(turnContext, haveAccess);
+          return;
+        }
         await turnContext.sendActivity(DO_NOT_TALK);
+        return;
+      }
+
+      if (conversation) {
+        const listAdmin = conversation.admin as string[];
+        const senderId = turnContext.activity.from.id;
+        if (![process.env.ROOT_ADMIN_ID, ...listAdmin].includes(senderId)) {
+          await turnContext.sendActivity(ICON_CLOWN_FACE);
+          return;
+        }
+      }
+
+      const isMuteCommand = await this.muteBot(turnContext, haveAccess);
+      if (isMuteCommand) {
+        return;
+      }
+      const utterance = message.split(' ');
+      const [command, ...args] = utterance;
+
+      if (this.isNeedPermission(command) && !haveAccess) {
+        await turnContext.sendActivity(ICON_CLOWN_FACE);
         return;
       }
 
       switch (command) {
         case COMMAND_LIST:
           await this.showListCommand(turnContext, args);
+          break;
+        case COMMAND_SET_ADMIN:
+          await this.addAdmin(turnContext);
           break;
         case COMMAND_SHOW_ADMIN_URL:
           await this.getAdminUrl(turnContext);
@@ -124,6 +164,41 @@ class MessageService {
     }
   }
 
+  private async addAdmin(turnContext: TurnContext) {
+    const mentions = TurnContext.getMentions(turnContext.activity).map(item => item.mentioned.id);
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+    });
+
+    if (conversation) {
+      const admin = conversation.admin as string[];
+
+      const newAdmin = mentions.reduce((admins, mention) => {
+        if (!admins.includes(mention)) {
+          return [...admin, mention];
+        }
+
+        return [...admin];
+      }, admin);
+
+      await this.conversation.update({
+        where: {
+          conversationId: conversationReference.conversation.id,
+        },
+        data: {
+          admin: [...newAdmin],
+        },
+      });
+
+      await turnContext.sendActivity('Add admin success');
+    } else {
+      await turnContext.sendActivity(ICON_CLOWN_FACE);
+    }
+  }
+
   private async getAdminUrl(turnContext: TurnContext) {
     const message = this.handleMessage(turnContext);
     if (message == COMMAND_SHOW_ADMIN_URL) {
@@ -139,9 +214,14 @@ class MessageService {
    * @param {TurnContext} turnContext
    * @returns
    */
-  private async muteBot(turnContext: TurnContext): Promise<boolean> {
+  private async muteBot(turnContext: TurnContext, haveAccess: boolean): Promise<boolean> {
     const message = this.handleMessage(turnContext);
+
     if (message == COMMAND_MUTE) {
+      if (!haveAccess) {
+        await turnContext.sendActivity(ICON_CLOWN_FACE);
+        return true;
+      }
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
       const conversationId = conversationReference.conversation.id;
       const conversation = await this.conversation.findUnique({
@@ -178,37 +258,37 @@ class MessageService {
    * @param {TurnContext} turnContext
    * @returns
    */
-  private async unmuteBot(turnContext: TurnContext): Promise<boolean> {
-    const message = this.handleMessage(turnContext);
-    if (message == COMMAND_UNMUTE) {
-      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
-      const conversationId = conversationReference.conversation.id;
-      const conversation = await this.conversation.findUnique({
-        where: {
-          conversationId,
-        },
-      });
-
-      if (!conversation) {
-        await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
-        return true;
-      }
-
-      await this.conversation.update({
-        where: {
-          conversationId,
-        },
-        data: {
-          active: true,
-        },
-      });
-
+  private async unmuteBot(turnContext: TurnContext, haveAccess: boolean): Promise<void> {
+    if (!haveAccess) {
       await turnContext.sendActivity(ICON_CLOWN_FACE);
-
-      return true;
+      return;
     }
 
-    return false;
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const conversationId = conversationReference.conversation.id;
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId,
+      },
+    });
+
+    if (!conversation) {
+      await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
+      return;
+    }
+
+    await this.conversation.update({
+      where: {
+        conversationId,
+      },
+      data: {
+        active: true,
+      },
+    });
+
+    await turnContext.sendActivity(ICON_CLOWN_FACE);
+
+    return;
   }
 
   /**
@@ -422,6 +502,7 @@ class MessageService {
             conversationName,
             conversationId,
             isGroup: conversationReference.conversation.isGroup ?? false,
+            admin: [process.env.ROOT_ADMIN_ID],
           },
         });
 
