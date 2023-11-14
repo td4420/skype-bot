@@ -43,6 +43,9 @@ class MessageService {
 
   /**
    * Handle message input
+   *
+   * @param {TurnContext} turnContext
+   * @returns
    */
   public handleMessage(turnContext: TurnContext): string {
     const conversationReference = TurnContext.getConversationReference(turnContext.activity);
@@ -60,6 +63,13 @@ class MessageService {
     return turnContext.activity.channelData.text;
   }
 
+  /**
+   * Method check if sender has permission
+   *
+   * @param {TurnContext} turnContext
+   * @param {Conversation} conversation
+   * @returns
+   */
   private async isHavePermission(turnContext: TurnContext, conversation?: Conversation) {
     const senderId = turnContext.activity.from.id;
     if (senderId == process.env.ROOT_ADMIN_ID) {
@@ -72,6 +82,12 @@ class MessageService {
     return [process.env.ROOT_ADMIN_ID, ...listAdmin].includes(senderId);
   }
 
+  /**
+   * Check if command need permission
+   *
+   * @param {string} commandString
+   * @returns
+   */
   private async isNeedPermission(commandString: string) {
     const command = commands.find(item => item.command == commandString);
     return command ? command.protected : false;
@@ -164,6 +180,11 @@ class MessageService {
     }
   }
 
+  /**
+   * Method add new admin
+   *
+   * @param {TurnContext} turnContext
+   */
   private async addAdmin(turnContext: TurnContext) {
     const mentions = TurnContext.getMentions(turnContext.activity).map(item => item.mentioned.id);
     const conversationReference = TurnContext.getConversationReference(turnContext.activity);
@@ -199,6 +220,11 @@ class MessageService {
     }
   }
 
+  /**
+   * Method get admin url
+   *
+   * @param {TurnContext }turnContext
+   */
   private async getAdminUrl(turnContext: TurnContext) {
     const message = this.handleMessage(turnContext);
     if (message == COMMAND_SHOW_ADMIN_URL) {

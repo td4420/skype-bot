@@ -4,6 +4,13 @@ import { NextFunction, Request, Response } from 'express';
 export class ConversationController {
   public conversationService = new ConversationService();
 
+  /**
+   * Method get list conversation
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public getList = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const conversations = await this.conversationService.getList();
@@ -13,6 +20,13 @@ export class ConversationController {
     }
   };
 
+  /**
+   * Method update status conversation
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public toggleStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const conversationId = req.body.conversationId;

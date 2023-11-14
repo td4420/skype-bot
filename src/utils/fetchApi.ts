@@ -1,5 +1,12 @@
 import axios from 'axios';
 
+/**
+ * Method fetch api
+ *
+ * @param {string} url
+ * @param {string} token
+ * @returns
+ */
 export const getApi = async (url: string, token: string) => {
   return await axios
     .get(url, {

@@ -7,6 +7,9 @@ class CronService {
   public schedule = new PrismaClient().schedule;
   public messageService = new MessageService();
 
+  /**
+   * Method add cron schedule
+   */
   public initCron = async () => {
     cron.schedule('* * * * *', async () => {
       await this.handleOneTimeCron();
@@ -94,18 +97,42 @@ class CronService {
     );
   };
 
+  /**
+   * Method get list schedule
+   *
+   * @param {Prisma.ScheduleFindManyArgs} args
+   * @returns
+   */
   public getList = async (args?: Prisma.ScheduleFindManyArgs) => {
     return await this.schedule.findMany(args);
   };
 
+  /**
+   * Method create new schedule
+   *
+   * @param {Prisma.ScheduleCreateArgs} args
+   * @returns
+   */
   public createNewSchedule = async (args: Prisma.ScheduleCreateArgs) => {
     return await this.schedule.create(args);
   };
 
+  /**
+   * Method update schedule
+   *
+   * @param {Prisma.ScheduleUpdateArgs} args
+   * @returns
+   */
   public updateSchedule = async (args: Prisma.ScheduleUpdateArgs) => {
     return await this.schedule.update(args);
   };
 
+  /**
+   * Method get schedule
+   *
+   * @param {Prisma.ScheduleFindFirstArgs} args
+   * @returns
+   */
   public findUniqueSchedule = async (args: Prisma.ScheduleFindFirstArgs) => {
     return await this.schedule.findFirst(args);
   };

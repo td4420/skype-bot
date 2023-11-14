@@ -4,6 +4,13 @@ import { NextFunction, Request, Response } from 'express';
 class CronController {
   public cronService = new CronService();
 
+  /**
+   * Method get list cron schedule
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public getList = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const schedules = await this.cronService.getList({
@@ -17,6 +24,13 @@ class CronController {
     }
   };
 
+  /**
+   * Method create new schedule
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public createNewSchedule = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const scheduleData = req.body.data;
@@ -31,6 +45,13 @@ class CronController {
     }
   };
 
+  /**
+   * Method update cron schedule
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public updateNewSchedule = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const scheduleId = Number(req.body.id);
@@ -43,12 +64,19 @@ class CronController {
           ...scheduleData,
         },
       });
-      res.status(200).json({ success: true, data: schedules, message: 'createSchedule' });
+      res.status(200).json({ success: true, data: schedules, message: 'updateSchedule' });
     } catch (error) {
       next(error);
     }
   };
 
+  /**
+   * Method get cron by id
+   *
+   * @param {Request} req
+   * @param {Response} res
+   * @param {NextFunction} next
+   */
   public getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const id = Number(req.params.id);

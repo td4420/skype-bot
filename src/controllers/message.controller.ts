@@ -50,7 +50,6 @@ export class MessageController {
         push: { changes },
         repository,
       } = req.body;
-      console.log(JSON.stringify(req.body));
       const { old: oldBranch, new: newBranch } = changes[0];
       const repoFullName = repository.full_name;
       if (!oldBranch) {
