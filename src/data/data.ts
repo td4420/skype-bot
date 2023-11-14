@@ -30,14 +30,14 @@ export const commands = [
     protected: true,
   },
   {
-    command: 'im mồm',
-    exampleCommand: 'im mồm',
+    command: 'mute',
+    exampleCommand: 'mute',
     description: 'Mute bot',
     protected: true,
   },
   {
-    command: 'nói đi',
-    exampleCommand: 'nói đi',
+    command: 'unmute',
+    exampleCommand: 'unmute',
     description: 'Unmute bot',
     protected: true,
   },

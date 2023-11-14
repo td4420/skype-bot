@@ -50,6 +50,7 @@ export class MessageController {
         push: { changes },
         repository,
       } = req.body;
+      console.log(JSON.stringify(req.body));
       const { old: oldBranch, new: newBranch } = changes[0];
       const repoFullName = repository.full_name;
       if (!oldBranch) {
@@ -64,27 +65,36 @@ export class MessageController {
         this.messageService.handleNewBranch(repoFullName, name, nickname);
       }
 
-      const branchName = newBranch.name;
-      const prismaRepository = await this.repository.findUnique({
-        where: {
-          fullName: repoFullName,
-        },
-      });
-      if (prismaRepository) {
-        await this.branch.updateMany({
+      if (!newBranch) {
+        await this.branch.deleteMany({
           where: {
-            name: branchName,
-            repositoryId: prismaRepository.id,
+            name: oldBranch.name,
+            repositoryId: repository.id,
           },
-          data: !oldBranch
-            ? {
-                updateAt: new Date(newBranch.target.date),
-              }
-            : {
-                updateAt: new Date(newBranch.target.date),
-                isUptoDate: false,
-              },
         });
+      } else {
+        const branchName = newBranch.name;
+        const prismaRepository = await this.repository.findUnique({
+          where: {
+            fullName: repoFullName,
+          },
+        });
+        if (prismaRepository) {
+          await this.branch.updateMany({
+            where: {
+              name: branchName,
+              repositoryId: prismaRepository.id,
+            },
+            data: !oldBranch
+              ? {
+                  updateAt: new Date(newBranch.target.date),
+                }
+              : {
+                  updateAt: new Date(newBranch.target.date),
+                  isUptoDate: false,
+                },
+          });
+        }
       }
       res.status(200).json({ success: true, message: 'handleNewPushEvent' });
     } catch (error) {

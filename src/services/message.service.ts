@@ -395,11 +395,9 @@ class MessageService {
     const isExisted = await this.repository.findFirst({
       where: {
         fullName,
-        conversations: {
-          some: {
-            conversationId: conversationReference.conversation.id,
-          },
-        },
+      },
+      include: {
+        conversations: true,
       },
     });
 
@@ -414,6 +412,19 @@ class MessageService {
           },
         },
       });
+    } else {
+      const conversations = isExisted.conversations;
+      const isConversationRegistered = conversations.find(item => item.conversationId == conversationReference.conversation.id);
+      if (!isConversationRegistered) {
+        await this.conversation.update({
+          where: {
+            conversationId: conversationReference.conversation.id,
+          },
+          data: {
+            repositoryId: isExisted.id,
+          },
+        });
+      }
     }
 
     await this.continueConversation(conversationReference, 'Register repository success');
