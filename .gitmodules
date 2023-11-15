@@ -1,0 +1,3 @@
+[submodule "admin-bot"]
+	path = admin-bot
+	url = https://mato2026@bitbucket.org/mato2026/admin-bot.git
