@@ -7,6 +7,7 @@ import {
   COMMAND_FAQ,
   COMMAND_GET_PR,
   COMMAND_LIST,
+  COMMAND_LIST_ADMIN,
   COMMAND_MIGRATE_BRANCH,
   COMMAND_MUTE,
   COMMAND_REGISTER_BOT,
@@ -31,6 +32,7 @@ import { BotFrameworkAdapter, ConversationReference, MessageFactory, TurnContext
 import AMQPService from './amqp.service';
 import BitbucketService from './bitbucket.service';
 import { getBoldMessage } from '@/utils/function';
+import { AdminData } from '@/utils/type';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -79,10 +81,12 @@ class MessageService {
     if (senderId == process.env.ROOT_ADMIN_ID) {
       return true;
     }
+
     if (!conversation) {
       return false;
     }
-    const listAdmin = conversation.admin as string[];
+
+    const listAdmin = (conversation.admin as AdminData[]).map(item => item.id);
     return [process.env.ROOT_ADMIN_ID, ...listAdmin].includes(senderId);
   }
 
@@ -161,6 +165,9 @@ class MessageService {
         case COMMAND_REMOVE_ADMIN:
           await this.removeAdmin(turnContext);
           break;
+        case COMMAND_LIST_ADMIN:
+          await this.showListAdmin(turnContext);
+          break;
         case COMMAND_SHOW_ADMIN_URL:
           await this.getAdminUrl(turnContext);
           break;
@@ -213,12 +220,56 @@ class MessageService {
   }
 
   /**
+   * Method show list admin of conversation
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  private async showListAdmin(turnContext: TurnContext) {
+    const message = this.handleMessage(turnContext);
+    if (message == COMMAND_LIST_ADMIN) {
+      const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      const conversation = await this.conversation.findUnique({
+        where: {
+          conversationId: conversationReference.conversation.id,
+        },
+      });
+
+      if (!conversation) {
+        await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
+        return;
+      }
+
+      const admins = conversation.admin as AdminData[];
+      if (!admins.length) {
+        await turnContext.sendActivity(getBoldMessage('No admin found'));
+        return;
+      }
+      const messageResponse = admins.reduce((currentMessage, admin) => {
+        return `${currentMessage} "${admin.name}" `;
+      }, `${getBoldMessage('List admin of conversation: ')}`);
+
+      await turnContext.sendActivity(messageResponse);
+
+      return;
+    }
+
+    await turnContext.sendActivity(DEFAULT_MESSAGE);
+  }
+
+  /**
    * Method add new admin
    *
    * @param {TurnContext} turnContext
    */
   private async addAdmin(turnContext: TurnContext) {
-    const mentions = TurnContext.getMentions(turnContext.activity).map(item => item.mentioned.id);
+    const mentions: AdminData[] = TurnContext.getMentions(turnContext.activity).map(item => {
+      return {
+        id: item.mentioned.id,
+        name: item.text.replace(HTML_TAG_REGEX, ''),
+      };
+    });
+
     const conversationReference = TurnContext.getConversationReference(turnContext.activity);
     const conversation = await this.conversation.findUnique({
       where: {
@@ -227,7 +278,7 @@ class MessageService {
     });
 
     if (conversation) {
-      const admin = conversation.admin as string[];
+      const admin = conversation.admin as AdminData[];
 
       const newAdmin = mentions.reduce((admins, mention) => {
         if (!admins.includes(mention)) {
@@ -258,7 +309,13 @@ class MessageService {
    * @param {TurnContext} turnContext
    */
   private async removeAdmin(turnContext: TurnContext) {
-    const mentions = TurnContext.getMentions(turnContext.activity).map(item => item.mentioned.id);
+    const mentions: AdminData[] = TurnContext.getMentions(turnContext.activity).map(item => {
+      return {
+        id: item.mentioned.id,
+        name: item.text.replace(HTML_TAG_REGEX, ''),
+      };
+    });
+
     const conversationReference = TurnContext.getConversationReference(turnContext.activity);
     const conversation = await this.conversation.findUnique({
       where: {
@@ -267,7 +324,7 @@ class MessageService {
     });
 
     if (conversation) {
-      const admin = conversation.admin as string[];
+      const admin = conversation.admin as AdminData[];
 
       const listAdminToRemove = mentions.reduce((admins, mention) => {
         if (!admins.includes(mention)) {

@@ -7,3 +7,8 @@ export type VerifyToken = {
   email: string;
   expired: number;
 };
+
+export type AdminData = {
+  id: string;
+  name: string;
+};
