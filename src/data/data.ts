@@ -54,9 +54,21 @@ export const commands = [
     protected: true,
   },
   {
-    command: 'add:admin',
-    exampleCommand: 'add:admin',
+    command: 'admin:add',
+    exampleCommand: 'admin:add',
     description: 'Add new admin',
     protected: true,
+  },
+  {
+    command: 'admin:remove',
+    exampleCommand: 'admin:remove',
+    description: 'Remove admin',
+    protected: true,
+  },
+  {
+    command: '--faqs',
+    exampleCommand: '--faqs',
+    description: 'Show list FAQs',
+    protected: false,
   },
 ];

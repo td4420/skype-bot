@@ -4,12 +4,14 @@ import {
   CHAT_WITH_AI_QUEUE,
   CHECK_BRANCH_INVALID_QUEUE,
   COMMAND_CHECK_BRANCH_INVALID,
+  COMMAND_FAQ,
   COMMAND_GET_PR,
   COMMAND_LIST,
   COMMAND_MIGRATE_BRANCH,
   COMMAND_MUTE,
   COMMAND_REGISTER_BOT,
   COMMAND_REGISTER_REPO,
+  COMMAND_REMOVE_ADMIN,
   COMMAND_SET_ADMIN,
   COMMAND_SHOW_ADMIN_URL,
   COMMAND_UNMUTE,
@@ -28,6 +30,7 @@ import { Conversation, PrismaClient } from '@prisma/client';
 import { BotFrameworkAdapter, ConversationReference, MessageFactory, TurnContext } from 'botbuilder';
 import AMQPService from './amqp.service';
 import BitbucketService from './bitbucket.service';
+import { getBoldMessage } from '@/utils/function';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -40,6 +43,7 @@ class MessageService {
   public conversation = new PrismaClient().conversation;
   public repository = new PrismaClient().repository;
   public branch = new PrismaClient().branch;
+  public command = new PrismaClient().command;
 
   /**
    * Handle message input
@@ -60,7 +64,7 @@ class MessageService {
       turnContext.activity.channelData.text = turnContext.activity.channelData.text.replace(mention.text, '').trim();
     });
 
-    return turnContext.activity.channelData.text;
+    return turnContext.activity.channelData.text.trim();
   }
 
   /**
@@ -124,15 +128,6 @@ class MessageService {
         return;
       }
 
-      if (conversation) {
-        const listAdmin = conversation.admin as string[];
-        const senderId = turnContext.activity.from.id;
-        if (![process.env.ROOT_ADMIN_ID, ...listAdmin].includes(senderId)) {
-          await turnContext.sendActivity(ICON_CLOWN_FACE);
-          return;
-        }
-      }
-
       const isMuteCommand = await this.muteBot(turnContext, haveAccess);
       if (isMuteCommand) {
         return;
@@ -140,8 +135,16 @@ class MessageService {
       const utterance = message.split(' ');
       const [command, ...args] = utterance;
 
-      if (this.isNeedPermission(command) && !haveAccess) {
+      const isNeedPermission = await this.isNeedPermission(command);
+
+      if (isNeedPermission && !haveAccess) {
         await turnContext.sendActivity(ICON_CLOWN_FACE);
+        return;
+      }
+
+      const isFAQ = await this.handleFAQs(turnContext);
+
+      if (isFAQ) {
         return;
       }
 
@@ -149,8 +152,14 @@ class MessageService {
         case COMMAND_LIST:
           await this.showListCommand(turnContext, args);
           break;
+        case COMMAND_FAQ:
+          await this.showListFAQs(turnContext);
+          break;
         case COMMAND_SET_ADMIN:
           await this.addAdmin(turnContext);
+          break;
+        case COMMAND_REMOVE_ADMIN:
+          await this.removeAdmin(turnContext);
           break;
         case COMMAND_SHOW_ADMIN_URL:
           await this.getAdminUrl(turnContext);
@@ -178,6 +187,29 @@ class MessageService {
           break;
       }
     }
+  }
+
+  /**
+   * Method show list faqs
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  private async showListFAQs(turnContext: TurnContext) {
+    const message = this.handleMessage(turnContext);
+    if (message == COMMAND_FAQ) {
+      const faqs = (await this.command.findMany()) ?? [];
+
+      const responseMessage = faqs.reduce((response, faq) => {
+        return `${response} ${getBoldMessage(faq.command)}\n`;
+      }, getBoldMessage('List FAQs: \n'));
+
+      await turnContext.sendActivity(responseMessage);
+
+      return;
+    }
+
+    await turnContext.sendActivity(DEFAULT_MESSAGE);
   }
 
   /**
@@ -217,6 +249,48 @@ class MessageService {
       await turnContext.sendActivity('Add admin success');
     } else {
       await turnContext.sendActivity(ICON_CLOWN_FACE);
+    }
+  }
+
+  /**
+   * Method remove admin
+   *
+   * @param {TurnContext} turnContext
+   */
+  private async removeAdmin(turnContext: TurnContext) {
+    const mentions = TurnContext.getMentions(turnContext.activity).map(item => item.mentioned.id);
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+    });
+
+    if (conversation) {
+      const admin = conversation.admin as string[];
+
+      const listAdminToRemove = mentions.reduce((admins, mention) => {
+        if (!admins.includes(mention)) {
+          return [...admin, mention];
+        }
+
+        return [...admin];
+      }, admin);
+
+      const newAdmin = admin.filter(item => !listAdminToRemove.includes(item));
+
+      await this.conversation.update({
+        where: {
+          conversationId: conversationReference.conversation.id,
+        },
+        data: {
+          admin: [...newAdmin],
+        },
+      });
+
+      await turnContext.sendActivity('Remove admin success');
+    } else {
+      await turnContext.sendActivity(ADVISE_REGISTER_MESSAGE);
     }
   }
 
@@ -333,8 +407,8 @@ class MessageService {
 
     const message = commands.reduce((messageToSend, command) => {
       const { description, exampleCommand } = command;
-      return `${messageToSend} <b raw_pre="*" raw_post="*">${description} :</b> ${exampleCommand} \n`;
-    }, '<b raw_pre="*" raw_post="*">List commands</b> \n');
+      return `${messageToSend} ${getBoldMessage(description)}: ${exampleCommand} \n`;
+    }, `${getBoldMessage('List commands')} \n`);
 
     await turnContext.sendActivity(message);
   }
@@ -372,7 +446,7 @@ class MessageService {
       if (listPRs.length) {
         const message = listPRs.reduce((currentMessage, prLink) => {
           return `${currentMessage} ${prLink} \n`;
-        }, `<b raw_pre="*" raw_post="*">List PR merge branch ${sourceBranch} into ${destinationBranch}: </b> \n`);
+        }, `${getBoldMessage(`List PR merge branch ${sourceBranch} into ${destinationBranch}: \n`)}`);
 
         await this.continueConversation(conversationReference, message);
       } else {
@@ -572,7 +646,7 @@ class MessageService {
       await turnContext.sendActivity(DEFAULT_MESSAGE);
     } else {
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
-      const { id: messageId } = await turnContext.sendActivity(`<b raw_pre="*" raw_post="*">Checking list invalid branch . . .</b>`);
+      const { id: messageId } = await turnContext.sendActivity(`${getBoldMessage('Checking list invalid branch . . .')}`);
       const queueData = { queueName: CHECK_BRANCH_INVALID_QUEUE, data: { day, conversationReference, messageId } };
       await this.amqpService.handleQueue(queueData);
     }
@@ -599,9 +673,9 @@ class MessageService {
       if (!branches) {
         await this.continueConversation(conversationReference, DEFAULT_MESSAGE_ERROR);
       }
-      let message = '<b raw_pre="*" raw_post="*">List branch invalid:</b> \n';
+      let message = getBoldMessage('List branch invalid:\n');
       branches.map(item => {
-        message = `${message} <b raw_pre="*" raw_post="*">${item.name} :</b> ${this.bitbucketService.getBranchLink(
+        message = `${message} ${getBoldMessage(`${item.name} :`)} ${this.bitbucketService.getBranchLink(
           conversation.repository.fullName,
           item.name,
         )} \n`;
@@ -701,6 +775,25 @@ class MessageService {
   public async sendTyping(conversationReference: Partial<ConversationReference>) {
     const continuationTurnContext = new TurnContext(this.adapter, conversationReference);
     await continuationTurnContext.sendActivities([{ type: 'typing' }]);
+  }
+
+  /**
+   * Method handle faq
+   *
+   * @param {TurnContext} turnContext
+   * @returns
+   */
+  private async handleFAQs(turnContext: TurnContext) {
+    const message = this.handleMessage(turnContext);
+    const faqs = (await this.command.findMany()) ?? [];
+    const faqSelected = faqs.find(faq => faq.command.toLowerCase() === message.toLowerCase());
+    if (!faqSelected) {
+      return false;
+    }
+
+    await turnContext.sendActivity(faqSelected.replyContent);
+
+    return true;
   }
 }
 
