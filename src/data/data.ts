@@ -51,7 +51,7 @@ export const commands = [
     command: '--help',
     exampleCommand: '--help',
     description: 'Show all command',
-    protected: true,
+    protected: false,
   },
   {
     command: 'admin:add',
@@ -69,6 +69,12 @@ export const commands = [
     command: '--faqs',
     exampleCommand: '--faqs',
     description: 'Show list FAQs',
+    protected: false,
+  },
+  {
+    command: 'branch:up-to-date',
+    exampleCommand: 'branch:up-to-date sourceBranch destinationBranch',
+    description: 'Check branch is up to date with destination branch',
     protected: false,
   },
 ];

@@ -4,6 +4,7 @@ import {
   CHAT_WITH_AI_QUEUE,
   CHECK_BRANCH_INVALID_QUEUE,
   COMMAND_CHECK_BRANCH_INVALID,
+  COMMAND_CHECK_UP_TO_DATE,
   COMMAND_FAQ,
   COMMAND_GET_PR,
   COMMAND_LIST,
@@ -33,6 +34,7 @@ import AMQPService from './amqp.service';
 import BitbucketService from './bitbucket.service';
 import { getBoldMessage } from '@/utils/function';
 import { AdminData } from '@/utils/type';
+import { logger } from '@/utils/logger';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -109,7 +111,12 @@ class MessageService {
   public async commandHandle(turnContext: TurnContext) {
     if (turnContext.activity.type === 'message') {
       const message = this.handleMessage(turnContext);
+      // logger.info(`From: ${turnContext.activity.from.name}`)
+      // logger.info(`Message: ${turnContext.activity.channelData.text}`);
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+      // logger.info(`IsGroup: ${conversationReference.conversation.isGroup ?? false}`);
+      // console.log(conversationReference);
+      console.log(JSON.stringify(turnContext));
       const conversationId = conversationReference.conversation.id;
       const conversation = (await this.conversation.findUnique({
         where: {
@@ -186,14 +193,65 @@ class MessageService {
         case COMMAND_GET_PR:
           await this.getAllPR(turnContext, args);
           break;
+        case COMMAND_CHECK_UP_TO_DATE:
+          await this.checkUpToDate(turnContext, args);
+          break;
         default:
-          const conversationReference = TurnContext.getConversationReference(turnContext.activity);
-          await this.sendTyping(conversationReference);
-          const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
-          await this.amqpService.handleQueue(queueData);
+          if (message) {
+            const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+            await this.sendTyping(conversationReference);
+            const queueData = { queueName: CHAT_WITH_AI_QUEUE, data: { conversationReference, message } };
+            await this.amqpService.handleQueue(queueData);
+          }
           break;
       }
     }
+  }
+
+  private async checkUpToDate(turnContext: TurnContext, args: string[]) {
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+      include: {
+        repository: true,
+      },
+    });
+
+    if (args.length !== 2) {
+      await turnContext.sendActivity(DEFAULT_MESSAGE_ERROR);
+
+      return;
+    }
+
+    const [sourceBranch, destinationBranch] = args;
+
+    if (!conversation.repositoryId) {
+      await turnContext.sendActivity('No repository was found');
+
+      return;
+    }
+
+    const {
+      repository: { fullName, accessToken },
+    } = conversation;
+
+    const commitNotUptoDates = await this.bitbucketService.getListNotUptoDate(fullName, destinationBranch, sourceBranch, accessToken);
+    if (!commitNotUptoDates.length) {
+      await turnContext.sendActivity(`Branch ${sourceBranch} is up to date with ${destinationBranch}`);
+
+      return;
+    }
+    const baseMessage = getBoldMessage(`Branch ${sourceBranch} is not up to date with ${destinationBranch}\n`);
+
+    const message = commitNotUptoDates.reduce((currentMessage, commit) => {
+      const commitLink = `Commit: [${commit.message}](${commit.links.html.href})`;
+
+      return `${currentMessage} ${commitLink}`;
+    }, baseMessage);
+
+    await turnContext.sendActivity(message);
   }
 
   /**
@@ -625,13 +683,26 @@ class MessageService {
     if (!branches) {
       await turnContext.sendActivity(DEFAULT_MESSAGE_ERROR);
     }
+
+    const branchMigrated = (
+      (await this.branch.findMany({
+        where: {
+          repository: {
+            fullName,
+          },
+        },
+      })) ?? []
+    ).map(item => item.name);
+
     const listBranchData = [];
     branches.map(branch => {
-      listBranchData.push({
-        name: branch.name,
-        updateAt: new Date(branch.target.date),
-        repositoryId: id,
-      });
+      if (!branchMigrated.includes(branch.name)) {
+        listBranchData.push({
+          name: branch.name,
+          updateAt: new Date(branch.target.date),
+          repositoryId: id,
+        });
+      }
     });
 
     await this.branch.createMany({
@@ -664,13 +735,19 @@ class MessageService {
         await turnContext.sendActivity('Conversation is registered');
       } else {
         const conversationName = utterance[1];
+        const rootAdmin: AdminData[] = [
+          {
+            id: process.env.ROOT_ADMIN_ID,
+            name: 'Root admin',
+          },
+        ];
         await this.conversation.create({
           data: {
             conversationReference: JSON.parse(JSON.stringify(conversationReference)),
             conversationName,
             conversationId,
             isGroup: conversationReference.conversation.isGroup ?? false,
-            admin: [process.env.ROOT_ADMIN_ID],
+            admin: rootAdmin,
           },
         });
 
@@ -785,7 +862,7 @@ class MessageService {
     if (repository) {
       const { success, data } = await this.bitbucketService.getBranchModels(repoName, repository.accessToken);
       if (success && data) {
-        const isUptoDate = await this.bitbucketService.isUptoDate(repoName, branchName, data.production.name, repository.accessToken);
+        const isUptoDate = await this.bitbucketService.isUptoDate(repoName, data.production.name, branchName, repository.accessToken);
         await this.branch.create({
           data: {
             repositoryId: repository.id,
@@ -795,7 +872,7 @@ class MessageService {
           },
         });
         if (!isUptoDate) {
-          const message = `Invalid: Branch ${branchName} is not up to date with: ${data.production.name} \n Commit by: ${authorName}`;
+          const message = `Invalid: Branch ${branchName} is not up to date with branch ${data.production.name} \n Commit by: ${authorName}`;
           const conversations = repository.conversations;
           await Promise.all(
             conversations.map(conversation => {

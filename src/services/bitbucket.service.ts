@@ -98,6 +98,23 @@ class BitbucketService {
   }
 
   /**
+   * Method check branch is up to date with development branch
+   *
+   * @param {string} branchName
+   * @param {string} developmentBranch
+   * @returns array
+   */
+  public async getListNotUptoDate(repoName: string, branchName: string, developmentBranch: string, token: string): Promise<any[]> {
+    const params = `/commits/${branchName}?exclude=${developmentBranch}`;
+    const { success, data } = await getApi(`${BIT_BUCKET_API_SERVER}${repoName}${params}`, token);
+    if (success) {
+      return data.values;
+    }
+
+    return [];
+  }
+
+  /**
    * Method get branch link
    *
    * @param {string} repoName
@@ -117,7 +134,7 @@ class BitbucketService {
   public async getAllBranchesInvalid(repoName: string, token: string, maxDay: number) {
     const { success, data } = await this.getBranchModels(repoName, token);
     if (success && data) {
-      const destinationBranch = data.production.name;
+      const destinationBranch = data.production?.name ?? 'production';
       const listBranchInvalid = await this.getAllBranchNotUpdate(repoName, maxDay);
       if (!listBranchInvalid) {
         return null;

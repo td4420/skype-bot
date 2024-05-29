@@ -80,7 +80,7 @@ class CronService {
     await Promise.all(
       listRunOneTime.map(async cron => {
         const cronDate = new Date(cron.oneTimeDate);
-        if (Math.abs(today.getTime() - cronDate.getTime()) < 60 * 1000) {
+        if (today.getTime() - cronDate.getTime() < 60 * 1000 && today.getTime() - cronDate.getTime() > 0) {
           const conversationReference = cron.conversation.conversationReference as Partial<ConversationReference>;
           const content = cron.content;
           await this.messageService.continueConversation(conversationReference, content, true);

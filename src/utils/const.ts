@@ -6,6 +6,7 @@ export const COMMAND_REGISTER_BOT = 'register';
 export const COMMAND_REGISTER_REPO = 'setup';
 export const COMMAND_MIGRATE_BRANCH = 'branch:migrate';
 export const COMMAND_FAQ = '--faqs';
+export const COMMAND_CHECK_UP_TO_DATE = 'branch:up-to-date';
 export const COMMAND_GET_PR = 'pull-request';
 export const COMMAND_SET_ADMIN = 'admin:add';
 export const COMMAND_REMOVE_ADMIN = 'admin:remove';
