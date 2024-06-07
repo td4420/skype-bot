@@ -1,0 +1,48 @@
+version: "3.7"
+
+x-logging:
+  logging: &logging
+    options:
+      max-size: "10m"
+      max-file: "3"
+x-restart:
+  restart: &restart unless-stopped
+services:
+    db:
+        image: rogerdz/mysql:8.0
+        environment:
+            - MYSQL_ROOT_PASSWORD=root
+            - MYSQL_USER=${DB_USERNAME}
+            - MYSQL_PASSWORD=${DB_PASSWORD}
+            - MYSQL_DATABASE=${DB_DATABASE}
+        volumes:
+            - db_data:/var/lib/mysql
+        command: >
+            --default-authentication-plugin=mysql_native_password
+            --innodb-buffer-pool-size=512M
+        networks:
+            internal:
+            database:
+        cap_add:
+            - SYS_NICE
+        restart: *restart
+        logging: *logging
+    ngrok:
+        image: ngrok/ngrok:alpine
+        labels:
+            - traefik.enable=true
+            - traefik.http.routers.ngrok-${COMPOSE_PROJECT_NAME}.rule=Host(`${VIRTUAL_HOST}`)
+            - traefik.http.routers.ngrok-${COMPOSE_PROJECT_NAME}.priority=10000
+            - traefik.http.routers.ngrok-${COMPOSE_PROJECT_NAME}.entrypoints=p4000
+            - traefik.http.routers.ngrok-${COMPOSE_PROJECT_NAME}.service=ngrok-${COMPOSE_PROJECT_NAME}
+            - traefik.http.services.ngrok-${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=4040
+        environment:
+            NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+        command: "http node:3000"
+        networks:
+            - proxy
+            - internal
+        restart: *restart
+        logging: *logging
+volumes:
+  db_data:
