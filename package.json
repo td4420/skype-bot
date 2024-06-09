@@ -46,6 +46,7 @@
     "node-cron": "^3.0.3",
     "openai": "^4.15.4",
     "reflect-metadata": "^0.1.13",
+    "shelljs": "^0.8.5",
     "swagger-jsdoc": "^6.2.1",
     "swagger-ui-express": "^4.5.0",
     "typedi": "^0.10.0",

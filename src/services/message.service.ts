@@ -111,12 +111,7 @@ class MessageService {
   public async commandHandle(turnContext: TurnContext) {
     if (turnContext.activity.type === 'message') {
       const message = this.handleMessage(turnContext);
-      // logger.info(`From: ${turnContext.activity.from.name}`)
-      // logger.info(`Message: ${turnContext.activity.channelData.text}`);
       const conversationReference = TurnContext.getConversationReference(turnContext.activity);
-      // logger.info(`IsGroup: ${conversationReference.conversation.isGroup ?? false}`);
-      // console.log(conversationReference);
-      console.log(JSON.stringify(turnContext));
       const conversationId = conversationReference.conversation.id;
       const conversation = (await this.conversation.findUnique({
         where: {

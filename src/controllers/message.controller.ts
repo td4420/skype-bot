@@ -5,6 +5,7 @@ import { OpenAIService } from '@/services/openAI.service';
 import AMQPService from '@/services/amqp.service';
 import MessageService from '@/services/message.service';
 import { PrismaClient } from '@prisma/client';
+import shell from 'shelljs';
 
 export class MessageController {
   public bitbucketService = new BitbucketService();
@@ -20,23 +21,24 @@ export class MessageController {
   });
 
   public testEndpoint = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const count = await this.branch.count();
-    // const conversationReference: any = {
-    //   bot: { id: '28:8090c97b-7191-4768-a4db-42800afd35fd', name: 'KDTD' },
-    //   user: { id: '29:1ac_BpGEpoC-z0c2NoshQTnYN9EzjjuHyG2wxsfA4vWtmBycE_JOlWoG0-U2I-wIJ', name: 'Trọng Đạo' },
-    //   locale: 'en-US',
-    //   channelId: 'skype',
-    //   activityId: '1700724429838',
-    //   serviceUrl: 'https://smba.trafficmanager.net/apis/',
-    //   conversation: { id: '19:38a3d878db0e4123a0c580c2783751b8@thread.skype', isGroup: true },
-    // };
+    // const appPassword = 'R7h4W5mrb2WpkbLSgyuH';
+    // const username = 'td4420';
+    // const workspace = 'td4420';
+    // const repository = 'daobt';
+    // const result = shell.exec(`src/bash/git-clone.sh ${username} ${appPassword} ${workspace} ${repository}`);
+    // console.log(result);
 
-    // const message =
-    //   '<URIObject uri="https://api.asm.skype.com/v1/objects/0-ea-d5-e55b12bc5460228ea357205167c396ae" url_thumbnail="https://api.asm.skype.com/v1/objects/0-ea-d5-e55b12bc5460228ea357205167c396ae/views/audio" type="Audio.1" doc_id="0-ea-d5-e55b12bc5460228ea357205167c396ae">To hear this audio file, go to: <a href="https://login.skype.com/login/sso?go=webclient.xmm&amp;docid=0-ea-d5-e55b12bc5460228ea357205167c396ae">https://login.skype.com/login/sso?go=webclient.xmm&amp;docid=0-ea-d5-e55b12bc5460228ea357205167c396ae</a><OriginalName v="phet.mp3"></OriginalName><FileSize v="98541"></FileSize></URIObject>';
+    const token = '';
 
-    // const message = `Chịu luôn (clownface)`;
-    // await this.messageService.continueConversation(conversationReference, message);
-    res.status(200).json({ success: true, message: count });
+    const { success, data } = await this.bitbucketService.createPR('td4420/daobt', 'test', 'master', token);
+    if (success) {
+      const prId = data.id;
+      console.log(prId);
+      const { data: mergeresult } = await this.bitbucketService.mergePR('td4420/daobt', prId, token);
+      res.status(200).json({ success: true, message: '1111', mergeresult });
+    } else {
+      res.status(200).json({ success: true, message: '2222', data });
+    }
   };
 
   /**
@@ -48,7 +50,6 @@ export class MessageController {
    */
   public listenMessage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      console.log(JSON.stringify(req.body[0]));
       this.adapter.processActivity(req, res, async turnContext => {
         await this.messageService.commandHandle(turnContext);
         res.status(200).json({ success: true, message: 'listenMessage' });

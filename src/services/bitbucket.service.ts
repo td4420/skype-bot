@@ -1,5 +1,5 @@
 import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, PAGE_LENGTH } from '@/utils/const';
-import { getApi } from '@/utils/fetchApi';
+import { getApi, postApi } from '@/utils/fetchApi';
 import { PrismaClient } from '@prisma/client';
 
 class BitbucketService {
@@ -199,6 +199,42 @@ class BitbucketService {
       return data.values.map(item => item.links.html.href);
     }
     return [];
+  };
+
+  /**
+   * Method create pull request
+   *
+   * @param repoName
+   * @param sourceBranch
+   * @param destinationBranch
+   * @param token
+   */
+  public createPR = async (repoName: string, sourceBranch: string, destinationBranch: string, token: string) => {
+    const params = `/pullrequests`;
+    const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
+    const bodyData = {
+      title: 'My Title',
+      source: {
+        branch: {
+          name: sourceBranch,
+        },
+      },
+      destination: {
+        branch: {
+          name: destinationBranch,
+        },
+      },
+    };
+    return await postApi(url, bodyData, token);
+  };
+
+  public mergePR = async (repoName: string, pullRequestId: number, token: string) => {
+    const params = `/pullrequests/${pullRequestId}/merge`;
+    const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
+    const bodyData = {
+      type: '',
+    };
+    return await postApi(url, bodyData, token);
   };
 }
 

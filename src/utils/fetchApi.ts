@@ -28,3 +28,26 @@ export const getApi = async (url: string, token: string) => {
       };
     });
 };
+
+export const postApi = async (url: string, data: any, token: string) => {
+  return await axios
+    .post(url, data, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+    })
+    .then(response => {
+      return {
+        success: true,
+        data: response.data,
+      };
+    })
+    .catch(error => {
+      console.log(error);
+      return {
+        success: false,
+        data: error,
+      };
+    });
+};
