@@ -77,4 +77,10 @@ export const commands = [
     description: 'Check branch is up to date with destination branch',
     protected: false,
   },
+  {
+    command: 'deploy',
+    exampleCommand: 'deploy sourceBranch destinationBranch',
+    description: 'Deploy source branch into destination branch',
+    protected: false,
+  }
 ];

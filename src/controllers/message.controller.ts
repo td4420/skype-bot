@@ -21,24 +21,7 @@ export class MessageController {
   });
 
   public testEndpoint = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    // const appPassword = 'R7h4W5mrb2WpkbLSgyuH';
-    // const username = 'td4420';
-    // const workspace = 'td4420';
-    // const repository = 'daobt';
-    // const result = shell.exec(`src/bash/git-clone.sh ${username} ${appPassword} ${workspace} ${repository}`);
-    // console.log(result);
-
-    const token = '';
-
-    const { success, data } = await this.bitbucketService.createPR('td4420/daobt', 'test', 'master', token);
-    if (success) {
-      const prId = data.id;
-      console.log(prId);
-      const { data: mergeresult } = await this.bitbucketService.mergePR('td4420/daobt', prId, token);
-      res.status(200).json({ success: true, message: '1111', mergeresult });
-    } else {
-      res.status(200).json({ success: true, message: '2222', data });
-    }
+    res.status(200).json({ success: true, message: '1111' });
   };
 
   /**

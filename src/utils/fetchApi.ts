@@ -44,7 +44,6 @@ export const postApi = async (url: string, data: any, token: string) => {
       };
     })
     .catch(error => {
-      console.log(error);
       return {
         success: false,
         data: error,

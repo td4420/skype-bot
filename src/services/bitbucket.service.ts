@@ -1,4 +1,4 @@
-import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, PAGE_LENGTH } from '@/utils/const';
+import { ALL_BRANCHES_END_POINT, BIT_BUCKET_API_SERVER, MERGE_CONFLICT, PAGE_LENGTH } from '@/utils/const';
 import { getApi, postApi } from '@/utils/fetchApi';
 import { PrismaClient } from '@prisma/client';
 
@@ -228,6 +228,14 @@ class BitbucketService {
     return await postApi(url, bodyData, token);
   };
 
+  /**
+   * Method merge a pull request
+   *
+   * @param repoName
+   * @param pullRequestId
+   * @param token
+   * @returns
+   */
   public mergePR = async (repoName: string, pullRequestId: number, token: string) => {
     const params = `/pullrequests/${pullRequestId}/merge`;
     const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
@@ -236,6 +244,40 @@ class BitbucketService {
     };
     return await postApi(url, bodyData, token);
   };
+
+  /**
+   * Method check if 2 branch is conflict
+   *
+   * @param repoName
+   * @param sourceBranch
+   * @param destinationBranch
+   * @param token
+   * @returns
+   */
+  public checkConflict = async (repoName: string, sourceBranch: string, destinationBranch: string, token: string) => {
+    const params = `/diffstat/${sourceBranch}..${destinationBranch}`;
+    const url = `${BIT_BUCKET_API_SERVER}${repoName}${params}`;
+    const {success, data} = await getApi(url, token);
+
+    if (!success) {
+      return {
+        conflict: true,
+        upToDate: false
+      };
+    }
+
+    if (data.values.length === 0) {
+      return {
+        conflict: false,
+        upToDate: true
+      }
+    }
+
+    return {
+      conflict: data.values[0].status === MERGE_CONFLICT,
+      upToDate: false
+    }
+  }
 }
 
 export default BitbucketService;

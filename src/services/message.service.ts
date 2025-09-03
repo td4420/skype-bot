@@ -1,5 +1,6 @@
 import { commands } from '@/data/data';
 import {
+  ADD_APP_PASS_REGEX,
   ADVISE_REGISTER_MESSAGE,
   CHAT_WITH_AI_QUEUE,
   CHECK_BRANCH_INVALID_QUEUE,
@@ -19,6 +20,8 @@ import {
   COMMAND_UNMUTE,
   DEFAULT_MESSAGE,
   DEFAULT_MESSAGE_ERROR,
+  DEPLOY_CLOUD_COMMAND,
+  DEPLOY_QUEUE,
   DO_NOT_TALK,
   DROP_MIC,
   HTML_TAG_REGEX,
@@ -27,6 +30,7 @@ import {
   PREFIX_COMMAND_REGISTER_REPO,
   REGISTER_REPOSITORY_QUEUE,
   REPO_URL_REGEX,
+  SET_CLOUD_REPO,
 } from '@/utils/const';
 import { Conversation, PrismaClient } from '@prisma/client';
 import { BotFrameworkAdapter, ConversationReference, MessageFactory, TurnContext } from 'botbuilder';
@@ -35,6 +39,7 @@ import BitbucketService from './bitbucket.service';
 import { getBoldMessage } from '@/utils/function';
 import { AdminData } from '@/utils/type';
 import { logger } from '@/utils/logger';
+import shell from 'shelljs';
 
 class MessageService {
   private adapter = new BotFrameworkAdapter({
@@ -163,6 +168,10 @@ class MessageService {
           break;
         case COMMAND_SET_ADMIN:
           await this.addAdmin(turnContext);
+          break;
+
+        case DEPLOY_CLOUD_COMMAND:
+          await this.deployCloud(turnContext, args);
           break;
         case COMMAND_REMOVE_ADMIN:
           await this.removeAdmin(turnContext);
@@ -310,6 +319,76 @@ class MessageService {
     await turnContext.sendActivity(DEFAULT_MESSAGE);
   }
 
+  private async execAsync(command: string) {
+    return new Promise(function(resolve, reject) {
+      // Execute the command, reject if we exit non-zero (i.e. error)
+      shell.exec(command, function(code, stdout, stderr) {
+        if (code != 0) return reject(new Error(stderr));
+        return resolve(stdout);
+      });
+    });
+  }
+
+  private async deployCloud(turnContext: TurnContext, args: string[]) {
+    const conversationReference = TurnContext.getConversationReference(turnContext.activity);
+    const [sourceBranch, destinationBranch] = args;
+    const { id: messageId } = await turnContext.sendActivity(`${getBoldMessage('Processing deploy branch . . .')}`);
+    const queueData = { queueName: DEPLOY_QUEUE, data: { sourceBranch, destinationBranch, conversationReference, messageId } };
+    await this.amqpService.handleQueue(queueData);
+  }
+
+  public async handleDeployCloud(sourceBranch: string, destinationBranch: string, conversationReference: Partial<ConversationReference>, messageId: string) {
+    const conversation = await this.conversation.findUnique({
+      where: {
+        conversationId: conversationReference.conversation.id,
+      },
+      include: {
+        repository: true,
+      },
+    });
+
+    if (conversation) {
+      const { fullName, accessToken } = conversation.repository;
+      const { conflict, upToDate } = await this.bitbucketService.checkConflict(fullName, sourceBranch, destinationBranch, accessToken);
+      if (conflict) {
+        const message = `Branch ${sourceBranch} is conflict with branch ${destinationBranch}`;
+        await this.continueConversation(conversationReference, message, false, messageId);
+        return ;
+      }
+
+      if (!upToDate) {
+        const {success, data: prData} = await this.bitbucketService.createPR(fullName, sourceBranch, destinationBranch, accessToken);
+        if (!success) {
+          const message = `Can not create pull request from ${sourceBranch} into ${destinationBranch}`;
+          await this.continueConversation(conversationReference, message, false, messageId);
+          return ;
+        }
+
+        const prId = prData.id;
+        const { success: isMergeSuccess } = await this.bitbucketService.mergePR(fullName, prId, accessToken);
+        if (!isMergeSuccess) {
+          const message = `Can not merge branch ${destinationBranch} into ${sourceBranch} \n PR: ${prData.links.html.href}`;
+          await this.continueConversation(conversationReference, message, false, messageId);
+
+          return ;
+        }
+      }
+
+
+      const appPassword = process.env.BITBUCKET_APP_PASSWORD || '';
+      const username = process.env.BITBUCKET_USER_NAME || '';
+
+      const [workspace, repository] = fullName.split('/');
+      const params = `${username} ${appPassword} ${workspace} ${repository} ${messageId} ${conversation.cloudRepositoryUrl} ${destinationBranch}`;
+      const command = `src/bash/git-clone.sh ${params}`;
+      const result = shell.exec(command);
+
+      const message = `Deploy ${sourceBranch} into ${destinationBranch} success`;
+      await this.continueConversation(conversationReference, message, false, messageId);
+
+      return ;
+    }
+  }
   /**
    * Method add new admin
    *
@@ -581,15 +660,33 @@ class MessageService {
     //Remove html tag
     const message = this.handleMessage(turnContext).replace(HTML_TAG_REGEX, '');
 
-    const utterance = message.split(PREFIX_COMMAND_REGISTER_REPO);
-    if (utterance.length == 2) {
-      const repoUrl = utterance[1];
+    const utteranceRepo = message.split(PREFIX_COMMAND_REGISTER_REPO);
+    const utteranceCloud = message.split(SET_CLOUD_REPO);
+    if (utteranceRepo.length == 2) {
+      const repoUrl = utteranceRepo[1];
       const repoFullName = repoUrl.match(REPO_URL_REGEX) ? repoUrl.match(REPO_URL_REGEX)[1] : '';
       if (repoFullName) {
         await turnContext.sendActivity('Processing setup repository');
         const queueData = { queueName: REGISTER_REPOSITORY_QUEUE, data: { conversationReference, repoFullName } };
         await this.amqpService.handleQueue(queueData);
       }
+    } else if (utteranceCloud.length == 2) {
+      const repoUrl = utteranceCloud[1];
+      const replacement = `$1$2:${process.env.BITBUCKET_APP_PASSWORD}`;
+
+      // Perform the replacement
+      const cloudRepoUrl = repoUrl.replace(ADD_APP_PASS_REGEX, replacement);
+      await this.conversation.update({
+        where: {
+          conversationId: conversationReference.conversation.id
+        },
+        data: {
+          cloudRepositoryUrl: cloudRepoUrl
+        }
+      })
+
+      await turnContext.sendActivity('Set cloud repository success');
+
     } else {
       await turnContext.sendActivity(DEFAULT_MESSAGE);
     }

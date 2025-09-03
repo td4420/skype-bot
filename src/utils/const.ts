@@ -16,6 +16,9 @@ export const COMMAND_UNMUTE = 'unmute';
 export const PREFIX_COMMAND_REGISTER_REPO = 'setup repo=';
 export const PREFIX_COMMAND_REGISTER_BOT = 'register name=';
 export const CHECK_BRANCH_INVALID_QUEUE = 'branch-invalid';
+export const DEPLOY_QUEUE = 'deploy-branch'
+export const DEPLOY_CLOUD_COMMAND = 'deploy';
+export const SET_CLOUD_REPO = 'setup cloud='
 export const CHAT_WITH_AI_QUEUE = 'ai-message';
 export const REPO_URL_REGEX = '/bitbucket.org/([^/]+/[^/]+)/';
 export const HTML_TAG_REGEX = /(<([^>]+)>)/gi;
@@ -28,3 +31,5 @@ export const DROP_MIC = '<ss type="dropthemic">(dropthemic)</ss>';
 export const DO_NOT_TALK = '<ss type="donttalktome">(donttalk)</ss>';
 export const ADVISE_REGISTER_MESSAGE = 'Register conversation to use feature';
 export const DEFAULT_MESSAGE_ERROR = 'Lỗi rồi <ss type="loudlycrying">(sob)</ss>';
+export const MERGE_CONFLICT = 'merge conflict';
+export const ADD_APP_PASS_REGEX = /^(https:\/\/)([^@]+)/;

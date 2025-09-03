@@ -14,7 +14,7 @@ import { ErrorMiddleware } from '@middlewares/error.middleware';
 import { logger, stream } from '@utils/logger';
 import amqplib, { Channel, Connection } from 'amqplib';
 import { OpenAIService } from '@/services/openAI.service';
-import { CHAT_WITH_AI_QUEUE, CHECK_BRANCH_INVALID_QUEUE, REGISTER_REPOSITORY_QUEUE } from '@/utils/const';
+import { CHAT_WITH_AI_QUEUE, CHECK_BRANCH_INVALID_QUEUE, DEPLOY_QUEUE, REGISTER_REPOSITORY_QUEUE } from '@/utils/const';
 import MessageService from '@/services/message.service';
 import CronService from '@/services/cron.service';
 
@@ -60,6 +60,7 @@ export class App {
     await this.listenAIQueue();
     await this.listenBranchQueue();
     await this.listenRegisterRepoQueue();
+    await this.listenDeployQueue();
   }
 
   private async listenAIQueue() {
@@ -85,6 +86,18 @@ export class App {
       }
       this.channel.ack(data);
     });
+  }
+
+  private async listenDeployQueue() {
+    await this.channel.assertQueue(DEPLOY_QUEUE);
+    await this.channel.consume(DEPLOY_QUEUE, async data => {
+      const queueData = JSON.parse(`${Buffer.from(data.content)}`);
+      const { sourceBranch, destinationBranch, conversationReference, messageId } = queueData;
+      if (sourceBranch && destinationBranch && conversationReference && messageId) {
+        await this.messageService.handleDeployCloud(sourceBranch, destinationBranch, conversationReference, messageId)
+      }
+      this.channel.ack(data);
+    })
   }
 
   private async listenRegisterRepoQueue() {

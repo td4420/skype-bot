@@ -19,6 +19,7 @@ model Conversation {
   active                Boolean     @default(true)
   admin                 Json?
   repositoryId          Int?
+  cloudRepositoryUrl    String?
   repository            Repository? @relation(fields: [repositoryId], references: [id])
   schedule              Schedule[]
 }
